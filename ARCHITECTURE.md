@@ -147,9 +147,10 @@ AtelierSL/
   - `body_library.py`: Local Normalized Body Library (compressed `.blend` + `.json` save/list/spawn/delete) + direct `Ruth2-master.zip` / `Roth2-master.zip` starter importer.
   - `ac9_bridge.py`: Read-only AC9 detection (`ac9_companion_state`), A-Pose collision mannequin prep + auto-assignment to `scene.ac9_cloth_sim.body`, and draped garment ingestion (muting `UVMap_Flattened`, welding seam gaps, preserving flat-pattern UVs).
   - `rig_display.py`: Blender 5 native Bone Collections & color-coded SL bone visibility grid (`Torso`, `Arms`, `Legs`, `Collision Vol`, `Hands`, `Face`, `Wings/Tail`), display styles (`Octahedral`/`Stick`/`Wire`), flags (`X-Ray`/`Names`/`Axes`), and presets (`Clothing`/`SL Base`/`Volume`/`All`).
-- **Milestone 4 (Next — Packaging & Multi-Body Release):**
-  - End-to-end user testing of Milestone 3 (AC9 drape → ingest → rig → SL/Aditi upload, Body Library, Rig Display) across Legacy, Maitreya LaraX, eBODY, EVE, and Ruth2/Roth2.
-  - Build & verify distributable Blender 5+ extension `.zip` package (`blender --command extension build`), finalize creator quickstart docs, and push repository to non-GitHub git remote.
+- **Milestone 4 (Next — Packaging, Licensing & Multi-Body Release):**
+  - End-to-end user testing of Milestone 3 (AC9 drape → ingest → rig → SL/Aditi upload, Body Library, Rig Display) across Legacy, Maitreya LaraX, eBODY, EVE, and Ruth2/Roth2, resolving any edge cases.
+  - Include full open-source license & attribution files inside both the repo and the packaged `atelier_sl/` extension (`LICENSE` for `GPL-3.0-or-later` + `THIRD_PARTY_NOTICES.md` covering Ruth2/Roth2 `AGPL-3.0-or-later`, Linden Lab `CC-BY` UV/skeleton specs, and AC9 Cloth Sim companion attribution).
+  - Add a repeatable build script (`blender --command extension build`) to produce a verified public release `.zip` (`atelier_sl-1.0.0.zip`), add `CHANGELOG.md`, and push to a non-GitHub git remote.
 
 ### Version 2.0 — Appearance Sliders & Multi-Body Refitting
 - Live SL **Appearance Slider** simulation driven directly by Linden Lab's public `avatar_lad.xml` bone/collision-volume transforms.

@@ -37,6 +37,12 @@ from atelier_sl.body_library import (
     spawn_kit_from_library,
 )
 from atelier_sl.kit_importer import import_and_normalize_kit
+from atelier_sl.rig_display import (
+    apply_visibility_preset,
+    count_visible_bones,
+    set_bone_display_style,
+    toggle_bone_group_visibility,
+)
 from atelier_sl.rigging_tools import bind_and_transfer_weights
 from atelier_sl.sl_dae_exporter import export_sl_dae
 from atelier_sl.sl_prep import validate_meshes_for_sl
@@ -58,6 +64,22 @@ def test_local_body_library_roundtrip(tmpdir: str):
         os.path.join(TOOLS_DIR, "Maitreya_MeshBodyKit_LaraX_2024_B33-A31.blend"),
         kit_name="Maitreya LaraX",
     )
+    # Verify Rig Display defaults & controls
+    assert arm_obj.data.display_type == 'STICK'
+    assert arm_obj.show_in_front is True
+    vis, total = count_visible_bones(arm_obj)
+    assert total == 159 and 40 <= vis <= 70, f"Unexpected Clothing default visible bones: {vis}/{total}"
+    set_bone_display_style(arm_obj, 'OCTAHEDRAL')
+    assert arm_obj.data.display_type == 'OCTAHEDRAL'
+    set_bone_display_style(arm_obj, 'STICK')
+    apply_visibility_preset(arm_obj, 'VOLUME_ONLY')
+    v_vol, _ = count_visible_bones(arm_obj)
+    assert v_vol == 26, f"Expected 26 Collision Volumes visible, got {v_vol}"
+    toggle_bone_group_visibility(arm_obj, "SL_Hands")
+    v_plus_hands, _ = count_visible_bones(arm_obj)
+    assert v_plus_hands == 56, f"Expected 26+30=56 visible after toggling SL_Hands, got {v_plus_hands}"
+    apply_visibility_preset(arm_obj, 'CLOTHING')
+
     entry = save_kit_to_library(arm_obj, library_dir=lib_dir)
     assert os.path.isfile(entry.blend_path)
     assert os.path.isfile(entry.meta_path)
@@ -212,6 +234,9 @@ def test_extension_registration():
         "delete_library_kit",
         "switch_pose",
         "reset_pose",
+        "set_bone_style",
+        "toggle_bone_group",
+        "bone_preset",
         "ac9_prepare_mannequin",
         "ac9_open_workspace",
         "ac9_ingest_garment",
@@ -225,7 +250,7 @@ def test_extension_registration():
     )
     for op in expected_ops:
         assert hasattr(bpy.ops.ateliersl, op), f"Missing operator ateliersl.{op}"
-    for panel in ("ATELIERSL_PT_main", "ATELIERSL_PT_ac9", "ATELIERSL_PT_rigging", "ATELIERSL_PT_export"):
+    for panel in ("ATELIERSL_PT_main", "ATELIERSL_PT_rig_display", "ATELIERSL_PT_ac9", "ATELIERSL_PT_rigging", "ATELIERSL_PT_export"):
         assert hasattr(bpy.types, panel), f"Missing panel {panel}"
     if not already:
         atelier_sl.unregister()

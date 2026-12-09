@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import bpy
 from mathutils import Matrix, Vector
 
+from .rig_display import setup_rig_display_defaults
 from .sl_skeleton import (
     ROT_SL_TO_WORKSPACE,
     is_sl_deform_bone,
@@ -346,6 +347,9 @@ def import_and_normalize_kit(
             "bind_synthesized_count": report.bind_synthesized_count,
             "mesh_count": report.mesh_count,
         })
+
+        # Apply clean creator-friendly rig display defaults (Stick + X-Ray + SL Bone Groups)
+        setup_rig_display_defaults(arm_obj)
 
         return arm_obj, report
 

@@ -26,6 +26,14 @@ from .body_library import (
 )
 from .kit_importer import import_and_normalize_kit
 from .pose_tools import detect_current_pose, switch_rig_pose
+from .rig_display import (
+    BONE_GROUP_DEFS,
+    apply_visibility_preset,
+    count_visible_bones,
+    ensure_bone_collections,
+    set_bone_display_style,
+    toggle_bone_group_visibility,
+)
 from .rigging_tools import (
     bind_and_transfer_weights,
     clean_and_limit_weights,
@@ -339,6 +347,79 @@ class ATELIERSL_OT_reset_pose(bpy.types.Operator):
             return {'CANCELLED'}
         count = reset_rig_pose_transforms(rig)
         self.report({'INFO'}, f"Reset {count} pose bones on '{rig.name}' back to Rest Pose.")
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_set_bone_style(bpy.types.Operator):
+    """Switch armature bone display style (Octahedral, Stick, or Wire)"""
+    bl_idname = "ateliersl.set_bone_style"
+    bl_label = "Set Bone Display Style"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    style: EnumProperty(
+        name="Style",
+        items=[
+            ('OCTAHEDRAL', "Octahedral", "Standard Blender octahedral bones"),
+            ('STICK', "Stick", "Clean thin stick bones (recommended for clothing rigging)"),
+            ('WIRE', "Wire", "Minimal wireframe bones"),
+        ],
+        default='STICK',
+    )
+
+    def execute(self, context):
+        rig = _resolve_active_rig(context)
+        if rig is None:
+            self.report({'ERROR'}, "No AtelierSL rig found in scene.")
+            return {'CANCELLED'}
+        set_bone_display_style(rig, self.style)
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_toggle_bone_group(bpy.types.Operator):
+    """Show or hide a specific Second Life bone group"""
+    bl_idname = "ateliersl.toggle_bone_group"
+    bl_label = "Toggle Bone Group"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    group_id: StringProperty(name="Group ID", default="SL_Torso")
+
+    def execute(self, context):
+        rig = _resolve_active_rig(context)
+        if rig is None:
+            self.report({'ERROR'}, "No AtelierSL rig found in scene.")
+            return {'CANCELLED'}
+        try:
+            toggle_bone_group_visibility(rig, self.group_id)
+        except Exception as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_bone_preset(bpy.types.Operator):
+    """Apply a Second Life bone visibility preset"""
+    bl_idname = "ateliersl.bone_preset"
+    bl_label = "Bone Visibility Preset"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    preset: EnumProperty(
+        name="Preset",
+        items=[
+            ('CLOTHING', "Clothing", "Show Torso, Arms, Legs, and Collision Volumes (hide Face/Hands/Wings)"),
+            ('SL_BASE', "SL Base", "Show only SL base skeletal m-bones (Torso, Arms, Legs)"),
+            ('VOLUME_ONLY', "Volume", "Show only Fitted Mesh Collision Volume bones"),
+            ('ALL', "All", "Show all SL bones including Bento Hands, Face, Wings, and Tail"),
+            ('NONE', "None", "Hide all bone groups"),
+        ],
+        default='CLOTHING',
+    )
+
+    def execute(self, context):
+        rig = _resolve_active_rig(context)
+        if rig is None:
+            self.report({'ERROR'}, "No AtelierSL rig found in scene.")
+            return {'CANCELLED'}
+        apply_visibility_preset(rig, self.preset)
         return {'FINISHED'}
 
 
@@ -760,6 +841,70 @@ class ATELIERSL_PT_main(bpy.types.Panel):
             op_t.target_pose = 'T_POSE'
 
 
+class ATELIERSL_PT_rig_display(bpy.types.Panel):
+    bl_label = "Rig Display"
+    bl_idname = "ATELIERSL_PT_rig_display"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "AtelierSL"
+    bl_parent_id = "ATELIERSL_PT_main"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        return _resolve_active_rig(context) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        rig = _resolve_active_rig(context)
+        if rig is None:
+            return
+        arm = rig.data
+
+        # Bone Display Style (Octahedral / Stick / Wire)
+        layout.label(text="Bone Display Style", icon='BONE_DATA')
+        row = layout.row(align=True)
+        for style_id, label in (('OCTAHEDRAL', "Octahedral"), ('STICK', "Stick"), ('WIRE', "Wire")):
+            op = row.operator(
+                ATELIERSL_OT_set_bone_style.bl_idname,
+                text=label,
+                depress=(arm.display_type == style_id),
+            )
+            op.style = style_id
+
+        # X-Ray / Names / Axes / Show Rig toggles
+        row = layout.row(align=True)
+        row.prop(rig, "show_in_front", text="X-Ray", toggle=True)
+        row.prop(arm, "show_names", text="Names", toggle=True)
+        row.prop(arm, "show_axes", text="Axes", toggle=True)
+        row.prop(rig, "hide_viewport", text="", icon='HIDE_ON' if rig.hide_viewport else 'HIDE_OFF', toggle=True)
+
+        # SL Bone Groups (2-column eye-icon grid)
+        vis_count, total_count = count_visible_bones(rig)
+        layout.separator(factor=0.3)
+        layout.label(text=f"Bone Visibility ({vis_count}/{total_count})", icon='OUTLINER_OB_ARMATURE')
+
+        colls = arm.collections
+        grid = layout.grid_flow(row_major=True, columns=2, even_columns=True, even_rows=True, align=True)
+        for gid, label, default_vis in BONE_GROUP_DEFS:
+            bc = colls.get(gid)
+            is_vis = bc.is_visible if bc is not None else default_vis
+            op = grid.operator(
+                ATELIERSL_OT_toggle_bone_group.bl_idname,
+                text=label,
+                icon='HIDE_OFF' if is_vis else 'HIDE_ON',
+                depress=is_vis,
+            )
+            op.group_id = gid
+
+        # Quick visibility presets
+        layout.separator(factor=0.3)
+        row = layout.row(align=True)
+        for preset_id, label in (('CLOTHING', "Clothing"), ('SL_BASE', "SL Base"), ('VOLUME_ONLY', "Volume"), ('ALL', "All")):
+            op = row.operator(ATELIERSL_OT_bone_preset.bl_idname, text=label)
+            op.preset = preset_id
+
+
 class ATELIERSL_PT_ac9(bpy.types.Panel):
     bl_label = "2. Cloth Sim Bridge (AC9)"
     bl_idname = "ATELIERSL_PT_ac9"
@@ -913,6 +1058,9 @@ _CLASSES = (
     ATELIERSL_OT_delete_library_kit,
     ATELIERSL_OT_switch_pose,
     ATELIERSL_OT_reset_pose,
+    ATELIERSL_OT_set_bone_style,
+    ATELIERSL_OT_toggle_bone_group,
+    ATELIERSL_OT_bone_preset,
     ATELIERSL_OT_ac9_prepare_mannequin,
     ATELIERSL_OT_ac9_open_workspace,
     ATELIERSL_OT_ac9_ingest_garment,
@@ -924,6 +1072,7 @@ _CLASSES = (
     ATELIERSL_OT_generate_physics,
     ATELIERSL_OT_export_dae,
     ATELIERSL_PT_main,
+    ATELIERSL_PT_rig_display,
     ATELIERSL_PT_ac9,
     ATELIERSL_PT_rigging,
     ATELIERSL_PT_export,

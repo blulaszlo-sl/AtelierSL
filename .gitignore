@@ -1,0 +1,27 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Blender temporary / backup files
+*.blend1
+*.blend2
+*.blend@
+
+# Proprietary vendor dev kits & local normalized body libraries (NEVER commit!)
+*.blend
+*.dae
+*.fbx
+*.obj
+*.zip
+normalized_kits/
+test_output/
+.atelier_library/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

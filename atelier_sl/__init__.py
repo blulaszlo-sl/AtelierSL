@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""AtelierSL: Unified Second Life mesh kit normalizer, rigging studio, and DAE exporter."""
+
+import importlib
+
+try:
+    import bpy
+except ImportError:
+    bpy = None
+
+if bpy is not None:
+    if "sl_skeleton" in locals():
+        importlib.reload(sl_skeleton)
+    if "kit_importer" in locals():
+        importlib.reload(kit_importer)
+    if "sl_dae_exporter" in locals():
+        importlib.reload(sl_dae_exporter)
+    if "ui" in locals():
+        importlib.reload(ui)
+
+    from . import sl_skeleton
+    from . import kit_importer
+    from . import sl_dae_exporter
+    from . import ui
+
+    def register():
+        ui.register()
+
+    def unregister():
+        ui.unregister()

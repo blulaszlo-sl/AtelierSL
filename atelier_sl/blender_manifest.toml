@@ -1,0 +1,23 @@
+schema_version = "1.0.0"
+
+id = "atelier_sl"
+version = "0.1.0"
+name = "AtelierSL"
+tagline = "Unified Second Life mesh creation, kit normalization, and Collada export"
+maintainer = "AtelierSL Contributors"
+type = "add-on"
+
+blender_version_min = "5.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+tags = ["Import-Export", "Rigging", "Modeling"]
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  ".*",
+  "/*.zip",
+  "*.blend",
+  "*.dae",
+]

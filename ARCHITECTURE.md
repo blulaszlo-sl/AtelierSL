@@ -113,12 +113,13 @@ AtelierSL/
 │   ├── sl_skeleton.py            # Canonical SL Bento + Collision Volume hierarchy & default scales
 │   ├── kit_importer.py           # Universal vendor .blend normalizer
 │   ├── pose_tools.py             # Lossless A-Pose <-> T-Pose switcher with SL bind_mat updates
+│   ├── rig_display.py            # Bone display styles (Stick/Octahedral/Wire) & SL Bone Collections
 │   ├── body_library.py           # Local Normalized Body Library + direct Ruth2/Roth2 ZIP importer
 │   ├── ac9_bridge.py             # Optional AC9 Cloth Sim mannequin & draped garment handoff
 │   ├── rigging_tools.py          # Bind to SL rig, smart weight transfer, smoothing & 4-bone hygiene
 │   ├── sl_prep.py                # Pre-flight validator (8 mats, 4 weights, UVs, LOD parity) & LOD/Phys
 │   ├── sl_dae_exporter.py        # Pure-Python SL Collada 1.4.1 exporter (rigged + unrigged)
-│   └── ui.py                     # Unified 4-panel N-panel UI ("AtelierSL") & 17 operators
+│   └── ui.py                     # Unified 5-panel N-panel UI ("AtelierSL") & 20 operators
 ├── resources/                    # Bundled test garment (short-t-shirt-larax-retopo.Legacy.obj)
 └── tests/                        # Headless Blender 5.3.1 automated verification suite
     ├── test_kit_importer.py      # Normalization tests across all vendor kits
@@ -133,20 +134,22 @@ AtelierSL/
 ## 6. Roadmap & Milestones
 
 ### Version 1.0 — Core End-to-End Pipeline
-- **Milestone 1 (Current):**
+- **Milestone 1 (Complete & SL-Verified):**
   - Extension scaffold (`blender_manifest.toml`, N-panel UI).
-  - `sl_skeleton.py`: Complete SL Bento + Collision Volume bone registry, parent hierarchy, and default collision volume bind scales.
-  - `kit_importer.py`: Universal vendor `.blend` normalizer verified against all 6 test kits (Legacy f/m, Maitreya Lara/LaraX, eBODY Curvy/Classic, EVE Cristal/Ruby).
-  - `sl_dae_exporter.py`: Pure-Python SL Collada 1.4.1 exporter (rigged fitted mesh + unrigged) with matrix and XML validation suite.
-- **Milestone 2 — Rigging, Weight Transfer & Pre-Flight Validation:**
-  - `rigging_tools.py`: One-click garment binding, Data Transfer weight transfer from normalized body, max-4 bone weight limiter & normalizer, seam/armpit/thigh smoothing helpers.
-  - `sl_prep.py`: Pre-flight checklist panel (material slot count ≤8, UV presence, unapplied scale, >4 influences, invalid bone names, LOD material parity) + LOD generator helpers.
-- **Milestone 3 — AC9 Cloth Sim Bridge & Library UX:**
-  - `ac9_bridge.py`: One-click collision mannequin prep + AC9 draped garment ingestion (`UVMap_Flattened` preservation).
-  - Local Normalized Body Library browser (import once, spawn any body/archetype/foot variant in one click).
-- **Milestone 4 — In-World SL Beta Grid (Aditi) Verification & Public Packaging:**
-  - Upload-test rigged/fitted garments across Maitreya LaraX, Legacy (f/m), eBODY, and EVE on SL Beta Grid.
-  - Package release `.zip` extension, finalize creator documentation & quickstart guide.
+  - `sl_skeleton.py`: Complete SL Bento + Collision Volume bone registry and SL matrix helpers.
+  - `kit_importer.py`: Universal vendor `.blend` normalizer verified against all 6 proprietary test kits + Ruth2 & Roth2.
+  - `pose_tools.py`: Lossless `A-Pose (45°)` ↔ `T-Pose (0°)` switcher updating SL `bind_mat` while preserving `rest_mat`.
+  - `sl_dae_exporter.py`: Pure-Python SL Collada 1.4.1 exporter (rigged fitted mesh + unrigged) verified in Second Life.
+- **Milestone 2 (Complete & SL-Verified):**
+  - `rigging_tools.py`: One-click garment binding, Data Transfer weight transfer from normalized body, topological weight smoothing, max-4 bone weight limiter & normalizer, and Pose Mode reset helper.
+  - `sl_prep.py`: Pre-flight validator (materials ≤8, UVs, transforms, >4 influences, >110 joints, unweighted vertices, LOD material parity) + LOD (`MED`/`LOW`/`LOWEST`) and unrigged convex-hull physics generators.
+- **Milestone 3 (Complete — Ready for User Hands-On Testing):**
+  - `body_library.py`: Local Normalized Body Library (compressed `.blend` + `.json` save/list/spawn/delete) + direct `Ruth2-master.zip` / `Roth2-master.zip` starter importer.
+  - `ac9_bridge.py`: Read-only AC9 detection (`ac9_companion_state`), A-Pose collision mannequin prep + auto-assignment to `scene.ac9_cloth_sim.body`, and draped garment ingestion (muting `UVMap_Flattened`, welding seam gaps, preserving flat-pattern UVs).
+  - `rig_display.py`: Blender 5 native Bone Collections & color-coded SL bone visibility grid (`Torso`, `Arms`, `Legs`, `Collision Vol`, `Hands`, `Face`, `Wings/Tail`), display styles (`Octahedral`/`Stick`/`Wire`), flags (`X-Ray`/`Names`/`Axes`), and presets (`Clothing`/`SL Base`/`Volume`/`All`).
+- **Milestone 4 (Next — Packaging & Multi-Body Release):**
+  - End-to-end user testing of Milestone 3 (AC9 drape → ingest → rig → SL/Aditi upload, Body Library, Rig Display) across Legacy, Maitreya LaraX, eBODY, EVE, and Ruth2/Roth2.
+  - Build & verify distributable Blender 5+ extension `.zip` package (`blender --command extension build`), finalize creator quickstart docs, and push repository to non-GitHub git remote.
 
 ### Version 2.0 — Appearance Sliders & Multi-Body Refitting
 - Live SL **Appearance Slider** simulation driven directly by Linden Lab's public `avatar_lad.xml` bone/collision-volume transforms.

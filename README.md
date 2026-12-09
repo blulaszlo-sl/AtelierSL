@@ -11,6 +11,7 @@ AtelierSL removes the headache of juggling old Blender versions, paid rigging ad
 - **Universal Body Dev-Kit Importer & Local Body Library ("Bring Your Own Kit"):** Import almost any Second Life `.blend` dev kit—even old Blender 2.79, 2.8, or 3.3 Avastar kits or Blender 4.5 Standalone kits—straight inside Blender 5+, save it once to your **Local Body Library**, and spawn it into any future project in 1 click.
 - **Direct Free Starter ZIP Import (Ruth2 & Roth2):** Point AtelierSL directly at a downloaded `Ruth2-master.zip` or `Roth2-master.zip` from GitHub—no manual zip extraction or folder digging required.
 - **AC9 Cloth Sim Bridge (Free Marvelous Designer Alternative):** One-click collision mannequin prep (auto-switched to A-Pose and auto-assigned to **AC9 Cloth Sim**), quick jump to AC9's 2D Pattern Workspace, and one-click draped garment ingestion (welds seam edges, strips helper shape keys, preserves real-scale flat-pattern UVs). Also works with garments imported from **Marvelous Designer**, CLO3D, or modeled by hand.
+- **Rig Display & Color-Coded SL Bone Groups:** Cleanly switch between **Stick**, **Octahedral**, and **Wire** bones, toggle **X-Ray**, **Names**, and **Axes**, and show/hide bone categories (`Torso`, `Arms`, `Legs`, `Collision Vol`, `Hands`, `Face`, `Wings/Tail`) with 1-click presets (`Clothing`, `SL Base`, `Volume`, `All`).
 - **One-Click A-Pose ↔ T-Pose Switching:** Switch any imported body cleanly between **A-Pose (45°)** and **T-Pose (0°)** for draping or fitting garments, with lossless restoration and automatic SL bind-matrix updates so sleeves upload accurately from either pose.
 - **One-Click Rigging, Weight Transfer & Hygiene:** Bind a garment to the SL rig, transfer weights from the visible body, smooth transitions, enforce Second Life's max-4 bones per vertex, normalize weights, and prune unused groups in a single click.
 - **SL Pre-Flight Validator, LOD & Physics Helpers:** Catch SL upload errors *before* exporting (>8 materials, >110 joints, >4 weights/vert, unweighted vertices, unapplied transforms, missing UVs), generate matching `MED`/`LOW`/`LOWEST` LODs, and build low-poly convex-hull physics shapes for unrigged props.
@@ -88,7 +89,9 @@ If you have the `AtelierSL` repository folder on disk:
    - Click **`A-Pose (45°)`** or **`T-Pose (0°)`**.
    - **Use A-Pose (45°)** when draping in AC9 Cloth Sim / Marvelous Designer or fitting A-pose garments (like the included test t-shirt).
    - **Use T-Pose (0°)** when fitting garments authored with horizontal T-pose sleeves.
-3. **Hide extra body parts you don't need right now:** In the **Outliner** (top-right panel), expand the `AtelierSL: ...` collection and click the **eye icon** to hide extra foot heights, nails, or body archetypes until only the single body you want to fit onto is visible (for example, `1. Legacy (f) Bare Foot` or `1. LaraX_DevKit`).
+3. **Optional — Customize Rig Display:**
+   - Expand the **Rig Display** sub-panel right below **1. Body Kits & Library** to toggle **Stick / Octahedral / Wire** bone style, **X-Ray / Names / Axes**, or toggle specific color-coded bone groups (`Torso / Core`, `Arms`, `Legs`, `Collision Vol`, `Hands`, `Face`, `Wings / Tail`) and quick presets (**Clothing**, **SL Base**, **Volume**, **All**).
+4. **Hide extra body parts you don't need right now:** In the **Outliner** (top-right panel), expand the `AtelierSL: ...` collection and click the **eye icon** to hide extra foot heights, nails, or body archetypes until only the single body you want to fit onto is visible (for example, `1. Legacy (f) Bare Foot` or `1. LaraX_DevKit`).
 
 ### Optional: Designing & Draping with AC9 Cloth Sim (Section 2)
 If you have the free **AC9 Cloth Sim** extension installed in Blender 5.2+:
@@ -203,7 +206,7 @@ Nearest-surface weight transfer gets you ~90% of the way there, especially on fo
 - [x] **Architecture & Multi-Kit Audit** (6 proprietary kits + Ruth2 & Roth2 verified in Blender 5.3.1)
 - [x] **v1.0 — Milestone 1:** Extension scaffold, Universal Kit Normalizer, Lossless A-Pose ↔ T-Pose Switcher, Pure-Python SL Collada 1.4.1 Exporter + automated test suite
 - [x] **v1.0 — Milestone 2:** One-click Bind & Smart Weight Transfer, Topological Smoothing & 4-bone Weight Hygiene, Pre-Flight SL Validator, LOD & Physics Hull generators
-- [x] **v1.0 — Milestone 3:** AC9 Cloth Sim Bridge, Local Body Library Browser, and Direct Free Starter ZIP Import (**Ruth2** & **Roth2**)
+- [x] **v1.0 — Milestone 3:** AC9 Cloth Sim Bridge, Local Body Library Browser, Direct Free Starter ZIP Import (**Ruth2** & **Roth2**), and **Rig Display** Bone Visibility Panel
 - [ ] **v1.0 — Milestone 4:** Second Life Beta Grid (Aditi) multi-body verification & public extension `.zip` release packaging
 - [ ] **v2.0:** Live SL Appearance Sliders (`avatar_lad.xml`), leg-spread stance toggle for inner-thigh/crotch weight painting, QA pose library, and cross-body refitting tools
 

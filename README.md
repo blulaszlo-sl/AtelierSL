@@ -8,13 +8,13 @@ AtelierSL removes the headache of juggling old Blender versions, paid rigging ad
 
 ## Key Features
 
-- **Universal Body Dev-Kit Importer ("Bring Your Own Kit"):** Open almost any Second Life `.blend` dev kit—even old Blender 2.79, 2.8, or 3.3 Avastar kits or Blender 4.5 Standalone kits—straight inside Blender 5+. AtelierSL cleans out broken legacy controls, turns the avatar to face forward, and keeps the exact rigging data Second Life expects.
+- **Universal Body Dev-Kit Importer & Local Body Library ("Bring Your Own Kit"):** Import almost any Second Life `.blend` dev kit—even old Blender 2.79, 2.8, or 3.3 Avastar kits or Blender 4.5 Standalone kits—straight inside Blender 5+, save it once to your **Local Body Library**, and spawn it into any future project in 1 click.
+- **Direct Free Starter ZIP Import (Ruth2 & Roth2):** Point AtelierSL directly at a downloaded `Ruth2-master.zip` or `Roth2-master.zip` from GitHub—no manual zip extraction or folder digging required.
+- **AC9 Cloth Sim Bridge (Free Marvelous Designer Alternative):** One-click collision mannequin prep (auto-switched to A-Pose and auto-assigned to **AC9 Cloth Sim**), quick jump to AC9's 2D Pattern Workspace, and one-click draped garment ingestion (welds seam edges, strips helper shape keys, preserves real-scale flat-pattern UVs). Also works with garments imported from **Marvelous Designer**, CLO3D, or modeled by hand.
 - **One-Click A-Pose ↔ T-Pose Switching:** Switch any imported body cleanly between **A-Pose (45°)** and **T-Pose (0°)** for draping or fitting garments, with lossless restoration and automatic SL bind-matrix updates so sleeves upload accurately from either pose.
 - **One-Click Rigging, Weight Transfer & Hygiene:** Bind a garment to the SL rig, transfer weights from the visible body, smooth transitions, enforce Second Life's max-4 bones per vertex, normalize weights, and prune unused groups in a single click.
 - **SL Pre-Flight Validator, LOD & Physics Helpers:** Catch SL upload errors *before* exporting (>8 materials, >110 joints, >4 weights/vert, unweighted vertices, unapplied transforms, missing UVs), generate matching `MED`/`LOW`/`LOWEST` LODs, and build low-poly convex-hull physics shapes for unrigged props.
-- **Built-In Second Life `.dae` Exporter for Blender 5+:** Blender removed its old Collada exporter after version 4.5. AtelierSL includes a brand-new exporter written specifically for Second Life rigged, fitted-mesh (Bento + Collision Volumes), and unrigged uploads.
-- **Free Starter Bodies (Ruth2 & Roth2):** Works right away with the free open-source **Ruth2** (female, with partial Maitreya Lara 5.3 fit compatibility) and **Roth2** (male) mesh bodies—ideal for creators who do not yet own proprietary vendor kits.
-- **Optional Cloth Simulation (AC9 Cloth Sim / Marvelous Designer):** Works alongside **[AC9 Cloth Sim](https://openfashion-labs.github.io/ac9_cloth_sim/)**—a free, open-source replacement for paid cloth software like **Marvelous Designer**—directly inside Blender 5.2+ for 2D-pattern sewing and 3D draping. You can also import `.obj` garments made in Marvelous Designer, CLO3D, or modeled by hand in Blender.
+- **Built-In Second Life `.dae` Exporter for Blender 5+:** Purpose-built for Second Life rigged, fitted-mesh (Bento + Collision Volumes), and unrigged uploads after Blender removed OpenCOLLADA in 5.0.
 - **100% EULA-Safe:** AtelierSL never bundles copyrighted vendor body kits or third-party paid addon code.
 
 ---
@@ -39,9 +39,8 @@ Verified in Blender 5.3.1:
 3. **A Second Life body `.blend` developer kit:**
    - **Proprietary vendor kits:** Use any `.blend` dev kit you have legally obtained from the body creator (Maitreya, MESHBODY Legacy, eBODY, EVE, etc.).
    - **Free open-source starter bodies (no vendor kit required):**
-     - **Ruth2 (Female):** Download the ZIP from [github.com/RuthAndRoth/Ruth2](https://github.com/RuthAndRoth/Ruth2) (*Code → Download ZIP*), extract it, and import `Mesh/Ruth2_v4/Ruth2v4Dev_PartialLindenSkeleton.blend` (or `Mesh/Ruth2_v3/ru2_DevKit_v3.blend`).
-     - **Roth2 (Male):** Download the ZIP from [github.com/RuthAndRoth/Roth2](https://github.com/RuthAndRoth/Roth2) (*Code → Download ZIP*), extract it, and import `Mesh/Roth2V2DevWithArmature.blend`.
-     - *(Planned for Milestone 3: an optional pre-packaged AtelierSL Starter Bodies Pack with simple update instructions so beginners don't even have to dig through GitHub folders.)*
+     - **Ruth2 (Female):** Download the ZIP from [github.com/RuthAndRoth/Ruth2](https://github.com/RuthAndRoth/Ruth2) (*Code → Download ZIP*) and click **Import Ruth2 / Roth2 ZIP** in AtelierSL—no manual unzipping needed!
+     - **Roth2 (Male):** Download the ZIP from [github.com/RuthAndRoth/Roth2](https://github.com/RuthAndRoth/Roth2) (*Code → Download ZIP*) and click **Import Ruth2 / Roth2 ZIP** in AtelierSL.
 4. **Included Free Test Garment:** This repository includes a ready-to-use sample t-shirt in [`resources/short-t-shirt-larax-retopo.Legacy.obj`](resources/short-t-shirt-larax-retopo.Legacy.obj) so you can practice importing, fitting, rigging, and uploading right away.
 
 ---
@@ -80,19 +79,23 @@ If you have the `AtelierSL` repository folder on disk:
 
 ---
 
-### Step 2: Import a Body Dev Kit (and Choose Your Rigging Pose)
-1. In the **AtelierSL** panel, under **1. Body Dev Kit (BYOK)**, click **Import & Normalize Dev Kit**.
-2. Browse to any Second Life body `.blend` file on your computer (Legacy, Maitreya Lara/LaraX, eBODY, EVE, or Ruth2/Roth2) and click **Import & Normalize Dev Kit**.
-3. Wait about 1 second. AtelierSL will:
-   - Strip out broken legacy rig controls and wireframe clutter.
-   - Turn the body so it faces cleanly toward the front (`Numpad 1`).
-   - Show the kit name, current pose (`A_POSE` or `T_POSE`), and bone count in the AtelierSL panel.
-4. **Optional — Switch between A-Pose and T-Pose:**
-   - Under **Rigging Pose** in the AtelierSL panel, click **`A-Pose (45°)`** or **`T-Pose (0°)`**.
-   - **Use A-Pose (45°)** when draping in AC9 Cloth Sim / Marvelous Designer or fitting A-pose garments (such as the included `short-t-shirt-larax-retopo.Legacy.obj` test t-shirt).
+### Step 2: Import (or Spawn) a Body Dev Kit & Choose Your Pose
+1. In the **AtelierSL** sidebar under **1. Body Kits & Library**:
+   - **First time with a vendor `.blend` kit:** Click **Import & Normalize Dev Kit**, choose your `.blend` file, leave **Save to Local Body Library** checked, and click **Import & Normalize Dev Kit**.
+   - **First time with free Ruth2 / Roth2:** Click **Import Ruth2 / Roth2 ZIP** and choose your downloaded `Ruth2-master.zip` or `Roth2-master.zip` directly!
+   - **Next time you start a new project:** Simply pick your saved body from the **Local Body Library** dropdown and click **Spawn Body** (takes less than a second!).
+2. **Optional — Switch between A-Pose and T-Pose:**
+   - Click **`A-Pose (45°)`** or **`T-Pose (0°)`**.
+   - **Use A-Pose (45°)** when draping in AC9 Cloth Sim / Marvelous Designer or fitting A-pose garments (like the included test t-shirt).
    - **Use T-Pose (0°)** when fitting garments authored with horizontal T-pose sleeves.
-   - Switching poses is lossless and automatically updates SL's bind matrices—you can toggle back and forth at any time without distorting the body.
-5. **Hide extra body parts you don't need right now:** In the **Outliner** (top-right panel), expand the new `AtelierSL: ...` collection and click the **eye icon** to hide extra foot heights, nails, or body archetypes until only the single body you want to fit onto is visible (for example, `1. Legacy (f) Bare Foot` or `1. LaraX_DevKit`).
+3. **Hide extra body parts you don't need right now:** In the **Outliner** (top-right panel), expand the `AtelierSL: ...` collection and click the **eye icon** to hide extra foot heights, nails, or body archetypes until only the single body you want to fit onto is visible (for example, `1. Legacy (f) Bare Foot` or `1. LaraX_DevKit`).
+
+### Optional: Designing & Draping with AC9 Cloth Sim (Section 2)
+If you have the free **AC9 Cloth Sim** extension installed in Blender 5.2+:
+1. Expand **2. Cloth Sim Bridge (AC9)** in the AtelierSL sidebar (it will show `AC9 Cloth Sim: Connected`).
+2. Leave **Use A-Pose for Mannequin** checked and click **Prepare Draping Mannequin**. AtelierSL creates a clean static collision body and automatically assigns it to AC9's Body slot (while keeping your rigged SL body untouched for weight transfer later!).
+3. Click **Open AC9 Pattern Workspace**, draft/sew your 2D garment patterns, and run your cloth simulation.
+4. When your drape looks great, return to **2. Cloth Sim Bridge (AC9)** and click **Ingest Draped Garment**. AtelierSL copies the draped frame into a clean, seam-welded `<name>_SL_Garment` with flat-pattern UVs preserved (and your original AC9 simulation untouched), selected and ready for **3. Rigging & Weights**!
 
 ---
 
@@ -200,8 +203,8 @@ Nearest-surface weight transfer gets you ~90% of the way there, especially on fo
 - [x] **Architecture & Multi-Kit Audit** (6 proprietary kits + Ruth2 & Roth2 verified in Blender 5.3.1)
 - [x] **v1.0 — Milestone 1:** Extension scaffold, Universal Kit Normalizer, Lossless A-Pose ↔ T-Pose Switcher, Pure-Python SL Collada 1.4.1 Exporter + automated test suite
 - [x] **v1.0 — Milestone 2:** One-click Bind & Smart Weight Transfer, Topological Smoothing & 4-bone Weight Hygiene, Pre-Flight SL Validator, LOD & Physics Hull generators
-- [ ] **v1.0 — Milestone 3:** AC9 Cloth Sim Bridge, Local Body Library Browser, and Optional Free Starter Bodies Pack (**Ruth2** & **Roth2**)
-- [ ] **v1.0 — Milestone 4:** Second Life Beta Grid (Aditi) upload verification & public extension `.zip` release
+- [x] **v1.0 — Milestone 3:** AC9 Cloth Sim Bridge, Local Body Library Browser, and Direct Free Starter ZIP Import (**Ruth2** & **Roth2**)
+- [ ] **v1.0 — Milestone 4:** Second Life Beta Grid (Aditi) multi-body verification & public extension `.zip` release packaging
 - [ ] **v2.0:** Live SL Appearance Sliders (`avatar_lad.xml`), leg-spread stance toggle for inner-thigh/crotch weight painting, QA pose library, and cross-body refitting tools
 
 ---

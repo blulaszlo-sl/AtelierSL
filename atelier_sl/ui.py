@@ -10,6 +10,20 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
+from .ac9_bridge import (
+    find_ac9_garment_candidate,
+    get_ac9_status,
+    ingest_ac9_garment,
+    is_ac9_available,
+    prepare_ac9_mannequin,
+)
+from .body_library import (
+    delete_library_kit,
+    import_starter_zip,
+    list_library_kits,
+    save_kit_to_library,
+    spawn_kit_from_library,
+)
 from .kit_importer import import_and_normalize_kit
 from .pose_tools import detect_current_pose, switch_rig_pose
 from .rigging_tools import (
@@ -20,6 +34,26 @@ from .rigging_tools import (
 )
 from .sl_dae_exporter import export_sl_dae
 from .sl_prep import generate_lods, generate_physics_hull, validate_meshes_for_sl
+
+# Cache for dynamic EnumProperty items (Blender requires keeping string references alive)
+_LIBRARY_ENUM_CACHE: list[tuple[str, str, str]] = []
+
+
+def _library_enum_items(self, context):
+    global _LIBRARY_ENUM_CACHE
+    entries = list_library_kits()
+    if not entries:
+        _LIBRARY_ENUM_CACHE = [("NONE", "(Library is empty)", "Save or import a body kit first")]
+    else:
+        _LIBRARY_ENUM_CACHE = [
+            (
+                e.slug,
+                f"{e.kit_name} [{e.pose}]",
+                f"{e.bone_count} SL bones, {e.mesh_count} meshes ({e.source_file})",
+            )
+            for e in entries
+        ]
+    return _LIBRARY_ENUM_CACHE
 
 
 def _resolve_active_rig(context: bpy.types.Context) -> bpy.types.Object | None:
@@ -60,7 +94,6 @@ def _resolve_source_body(context: bpy.types.Context, rig: bpy.types.Object | Non
     ]
     if not candidates:
         return None
-    # Prefer the largest visible body mesh (e.g. main body over nails/socks)
     candidates.sort(key=lambda o: len(o.data.vertices), reverse=True)
     return candidates[0]
 
@@ -70,6 +103,11 @@ def _poll_source_body(self, obj: bpy.types.Object) -> bool:
 
 
 class AtelierSLSceneProps(bpy.types.PropertyGroup):
+    library_kit: EnumProperty(
+        name="Saved Body",
+        description="Choose a normalized body kit saved in your local AtelierSL Library",
+        items=_library_enum_items,
+    )
     source_body: PointerProperty(
         name="Source Body",
         description="Normalized body mesh to copy weights from (leave blank to auto-detect visible body)",
@@ -90,7 +128,29 @@ class AtelierSLSceneProps(bpy.types.PropertyGroup):
         min=0.05,
         max=1.0,
     )
+    ac9_force_a_pose: BoolProperty(
+        name="Use A-Pose for Mannequin",
+        description="Automatically switch the body to A-Pose (45°) before creating the cloth-draping mannequin",
+        default=True,
+    )
+    ac9_weld_seams: BoolProperty(
+        name="Weld Open Seams",
+        description="Merge close seam boundary vertices when ingesting a draped garment",
+        default=True,
+    )
+    ac9_weld_distance: FloatProperty(
+        name="Weld Dist (m)",
+        description="Maximum distance in meters for welding seam edges on draped garments",
+        default=0.0015,
+        min=0.0001,
+        max=0.02,
+        precision=4,
+    )
 
+
+# ---------------------------------------------------------------------------
+# Section 1 Operators: Dev-Kit Normalization, Local Library & Pose Switching
+# ---------------------------------------------------------------------------
 
 class ATELIERSL_OT_import_kit(bpy.types.Operator, ImportHelper):
     """Import and normalize a Second Life vendor developer kit (.blend)"""
@@ -105,6 +165,11 @@ class ATELIERSL_OT_import_kit(bpy.types.Operator, ImportHelper):
         description="Leave blank to derive from the .blend filename",
         default="",
     )
+    save_to_library: BoolProperty(
+        name="Save to Local Body Library",
+        description="Save the normalized kit into your local AtelierSL Library for 1-click reuse",
+        default=True,
+    )
 
     def execute(self, context):
         try:
@@ -113,6 +178,10 @@ class ATELIERSL_OT_import_kit(bpy.types.Operator, ImportHelper):
                 context=context,
                 kit_name=self.kit_name or None,
             )
+            saved_msg = ""
+            if self.save_to_library:
+                entry = save_kit_to_library(arm_obj, kit_name=report.kit_name)
+                saved_msg = f" (saved to library as '{entry.slug}')"
         except Exception as exc:
             self.report({'ERROR'}, f"Kit import failed: {exc}")
             return {'CANCELLED'}
@@ -121,9 +190,105 @@ class ATELIERSL_OT_import_kit(bpy.types.Operator, ImportHelper):
             {'INFO'},
             f"Normalized '{report.kit_name}': {report.bone_count} SL bones "
             f"({report.source_facing} -> -Y, {report.detected_pose}), "
-            f"{report.mesh_count} meshes.",
+            f"{report.mesh_count} meshes.{saved_msg}",
         )
         return {'FINISHED'}
+
+
+class ATELIERSL_OT_import_starter_zip(bpy.types.Operator, ImportHelper):
+    """Import a free Ruth2-master.zip or Roth2-master.zip directly without manual extraction"""
+    bl_idname = "ateliersl.import_starter_zip"
+    bl_label = "Import Ruth2 / Roth2 ZIP"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    filename_ext = ".zip"
+    filter_glob: StringProperty(default="*.zip", options={'HIDDEN'})
+    save_to_library: BoolProperty(
+        name="Save to Local Body Library",
+        description="Save the normalized starter body to your local library for future projects",
+        default=True,
+    )
+
+    def execute(self, context):
+        try:
+            arm_obj, report, entry = import_starter_zip(
+                zip_path=self.filepath,
+                context=context,
+                save_to_lib=self.save_to_library,
+            )
+        except Exception as exc:
+            self.report({'ERROR'}, f"Starter ZIP import failed: {exc}")
+            return {'CANCELLED'}
+
+        extra = f" & saved to library ('{entry.slug}')" if entry else ""
+        self.report(
+            {'INFO'},
+            f"Imported starter body '{report.kit_name}' ({report.bone_count} SL bones, "
+            f"{report.mesh_count} meshes){extra}.",
+        )
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_save_to_library(bpy.types.Operator):
+    """Save the active normalized AtelierSL body kit into your Local Body Library"""
+    bl_idname = "ateliersl.save_to_library"
+    bl_label = "Save Kit to Library"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        rig = _resolve_active_rig(context)
+        if rig is None:
+            self.report({'ERROR'}, "No normalized AtelierSL rig found in scene.")
+            return {'CANCELLED'}
+        try:
+            entry = save_kit_to_library(rig)
+        except Exception as exc:
+            self.report({'ERROR'}, f"Failed to save kit: {exc}")
+            return {'CANCELLED'}
+
+        self.report(
+            {'INFO'},
+            f"Saved '{entry.kit_name}' ({entry.pose}, {entry.mesh_count} meshes) to Local Body Library.",
+        )
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_spawn_library_kit(bpy.types.Operator):
+    """Spawn the chosen normalized body kit from your Local Body Library into the scene"""
+    bl_idname = "ateliersl.spawn_library_kit"
+    bl_label = "Spawn Body"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        slug = context.scene.atelier_sl.library_kit
+        if not slug or slug == "NONE":
+            self.report({'ERROR'}, "No saved body kits in your Local Library yet.")
+            return {'CANCELLED'}
+        try:
+            arm_obj, meshes = spawn_kit_from_library(slug, context=context)
+        except Exception as exc:
+            self.report({'ERROR'}, f"Failed to spawn kit '{slug}': {exc}")
+            return {'CANCELLED'}
+
+        self.report({'INFO'}, f"Spawned '{arm_obj.name}' ({len(meshes)} meshes) from Local Library.")
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_delete_library_kit(bpy.types.Operator):
+    """Remove the chosen body kit from your Local Body Library"""
+    bl_idname = "ateliersl.delete_library_kit"
+    bl_label = "Remove Saved Body"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        slug = context.scene.atelier_sl.library_kit
+        if not slug or slug == "NONE":
+            return {'CANCELLED'}
+        if delete_library_kit(slug):
+            self.report({'INFO'}, f"Removed '{slug}' from Local Body Library.")
+            return {'FINISHED'}
+        self.report({'WARNING'}, f"Library entry '{slug}' was not found.")
+        return {'CANCELLED'}
 
 
 class ATELIERSL_OT_switch_pose(bpy.types.Operator):
@@ -177,6 +342,99 @@ class ATELIERSL_OT_reset_pose(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# ---------------------------------------------------------------------------
+# Section 2 Operators: AC9 Cloth Sim Bridge
+# ---------------------------------------------------------------------------
+
+class ATELIERSL_OT_ac9_prepare_mannequin(bpy.types.Operator):
+    """Prepare a clean static collision mannequin from your SL body and assign it to AC9 Cloth Sim"""
+    bl_idname = "ateliersl.ac9_prepare_mannequin"
+    bl_label = "Prepare Draping Mannequin"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        rig = _resolve_active_rig(context)
+        source_body = _resolve_source_body(context, rig)
+        if source_body is None:
+            self.report({'ERROR'}, "No visible body mesh found. Import or spawn a body kit first.")
+            return {'CANCELLED'}
+
+        props = context.scene.atelier_sl
+        try:
+            mann_obj, rep = prepare_ac9_mannequin(
+                source_body_obj=source_body,
+                arm_obj=rig,
+                context=context,
+                ensure_a_pose=props.ac9_force_a_pose,
+                assign_to_ac9=True,
+            )
+        except Exception as exc:
+            self.report({'ERROR'}, f"Mannequin preparation failed: {exc}")
+            return {'CANCELLED'}
+
+        ac9_note = " & assigned to AC9 Body" if rep.assigned_to_ac9 else " (ready for cloth sim)"
+        self.report(
+            {'INFO'},
+            f"Created '{rep.mannequin_name}' ({rep.pose_used}, {rep.vertex_count} verts){ac9_note}.",
+        )
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_ac9_open_workspace(bpy.types.Operator):
+    """Switch Blender to AC9 Cloth Sim's 2D Pattern + 3D Drape workspace"""
+    bl_idname = "ateliersl.ac9_open_workspace"
+    bl_label = "Open AC9 Pattern Workspace"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        if not is_ac9_available(context) or not hasattr(bpy.ops, "ac9_cloth_sim"):
+            self.report({'ERROR'}, "AC9 Cloth Sim extension is not enabled.")
+            return {'CANCELLED'}
+        try:
+            bpy.ops.ac9_cloth_sim.work_screen()
+        except Exception as exc:
+            self.report({'ERROR'}, f"Could not open AC9 workspace: {exc}")
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_ac9_ingest_garment(bpy.types.Operator):
+    """Freeze & weld an AC9 draped garment (or selected cloth mesh) into a clean SL garment copy"""
+    bl_idname = "ateliersl.ac9_ingest_garment"
+    bl_label = "Ingest Draped Garment"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        props = context.scene.atelier_sl
+        candidate = find_ac9_garment_candidate(context)
+        if candidate is None:
+            self.report({'ERROR'}, "No AC9 draped garment found; select your draped garment mesh first.")
+            return {'CANCELLED'}
+
+        try:
+            garment_obj, rep = ingest_ac9_garment(
+                source_obj=candidate,
+                context=context,
+                weld_seams=props.ac9_weld_seams,
+                weld_distance=props.ac9_weld_distance,
+            )
+        except Exception as exc:
+            self.report({'ERROR'}, f"Garment ingestion failed: {exc}")
+            return {'CANCELLED'}
+
+        uv_note = "UV preserved" if rep.has_uv_map else "no UV map"
+        self.report(
+            {'INFO'},
+            f"Ingested '{rep.garment_name}' ({rep.vertices_after_weld} verts, "
+            f"welded {rep.welded_vertices} seam verts, {uv_note}). Ready to Bind & Transfer Weights!",
+        )
+        return {'FINISHED'}
+
+
+# ---------------------------------------------------------------------------
+# Section 3 Operators: Rigging & Weight Hygiene
+# ---------------------------------------------------------------------------
+
 class ATELIERSL_OT_bind_transfer(bpy.types.Operator):
     """One-click bind selected garment(s) to the SL rig and transfer + clean weights from body"""
     bl_idname = "ateliersl.bind_transfer"
@@ -186,7 +444,7 @@ class ATELIERSL_OT_bind_transfer(bpy.types.Operator):
     def execute(self, context):
         rig = _resolve_active_rig(context)
         if rig is None:
-            self.report({'ERROR'}, "Import a body dev kit first so an AtelierSL rig is in the scene.")
+            self.report({'ERROR'}, "Import or spawn a body kit first so an AtelierSL rig is in the scene.")
             return {'CANCELLED'}
 
         source_body = _resolve_source_body(context, rig)
@@ -281,6 +539,10 @@ class ATELIERSL_OT_clean_weights(bpy.types.Operator):
             )
         return {'FINISHED'}
 
+
+# ---------------------------------------------------------------------------
+# Section 4 Operators: Pre-Flight Validator, LODs, Physics & SL Collada Export
+# ---------------------------------------------------------------------------
 
 class ATELIERSL_OT_validate_sl(bpy.types.Operator):
     """Validate selected mesh(es) against Second Life upload rules"""
@@ -433,8 +695,12 @@ class ATELIERSL_OT_export_dae(bpy.types.Operator, ExportHelper):
         return {'FINISHED'}
 
 
+# ---------------------------------------------------------------------------
+# Collapsible AtelierSL N-Panel Sections
+# ---------------------------------------------------------------------------
+
 class ATELIERSL_PT_main(bpy.types.Panel):
-    bl_label = "AtelierSL"
+    bl_label = "1. Body Kits & Library"
     bl_idname = "ATELIERSL_PT_main"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -444,16 +710,28 @@ class ATELIERSL_PT_main(bpy.types.Panel):
         layout = self.layout
         props = context.scene.atelier_sl
         rig = _resolve_active_rig(context)
-        sel_meshes = [o for o in context.selected_objects if o.type == 'MESH']
 
-        # ------------------------------------------------------------------
-        # Section 1: Kit Normalization & Pose Switching
-        # ------------------------------------------------------------------
+        # Import buttons
+        col = layout.column(align=True)
+        col.operator(ATELIERSL_OT_import_kit.bl_idname, icon='IMPORT')
+        col.operator(ATELIERSL_OT_import_starter_zip.bl_idname, icon='PACKAGE')
+
+        # Local Body Library browser
         box = layout.box()
-        box.label(text="1. Body Dev Kit (BYOK)", icon='ARMATURE_DATA')
-        box.operator(ATELIERSL_OT_import_kit.bl_idname, icon='IMPORT')
-
+        box.label(text="Local Body Library", icon='ASSET_MANAGER')
+        box.prop(props, "library_kit", text="")
+        row = box.row(align=True)
+        has_kit = props.library_kit != "NONE"
+        sub = row.row(align=True)
+        sub.enabled = has_kit
+        sub.operator(ATELIERSL_OT_spawn_library_kit.bl_idname, icon='OUTLINER_OB_ARMATURE')
+        sub.operator(ATELIERSL_OT_delete_library_kit.bl_idname, text="", icon='TRASH')
         if rig is not None:
+            box.operator(ATELIERSL_OT_save_to_library.bl_idname, icon='FILE_TICK')
+
+        # Active rig metadata + Pose switcher
+        if rig is not None:
+            box = layout.box()
             current_pose = detect_current_pose(rig)
             try:
                 meta = json.loads(rig["atelier_kit_meta"])
@@ -463,11 +741,10 @@ class ATELIERSL_PT_main(bpy.types.Panel):
 
             col = box.column(align=True)
             col.scale_y = 0.85
-            col.label(text=f"Kit: {meta.get('kit_name', rig.name)}")
-            col.label(text=f"Pose: {current_pose} (orig: {orig_pose}) | Bones: {meta.get('bone_count', len(rig.data.bones))}")
+            col.label(text=f"Active: {meta.get('kit_name', rig.name)}", icon='ARMATURE_DATA')
+            col.label(text=f"Pose: {current_pose} (orig: {orig_pose}) | {meta.get('bone_count', len(rig.data.bones))} bones")
 
             box.separator(factor=0.3)
-            box.label(text="Rigging Pose:", icon='POSE_HLT')
             row = box.row(align=True)
             op_a = row.operator(
                 ATELIERSL_OT_switch_pose.bl_idname,
@@ -482,40 +759,100 @@ class ATELIERSL_PT_main(bpy.types.Panel):
             )
             op_t.target_pose = 'T_POSE'
 
-        # ------------------------------------------------------------------
-        # Section 2: Rigging & Weight Hygiene
-        # ------------------------------------------------------------------
+
+class ATELIERSL_PT_ac9(bpy.types.Panel):
+    bl_label = "2. Cloth Sim Bridge (AC9)"
+    bl_idname = "ATELIERSL_PT_ac9"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "AtelierSL"
+
+    def draw(self, context):
+        layout = self.layout
+        props = context.scene.atelier_sl
+        rig = _resolve_active_rig(context)
+        ac9 = get_ac9_status(context)
+
+        # Connection status
+        col = layout.column(align=True)
+        col.scale_y = 0.85
+        if ac9.installed:
+            col.label(text="AC9 Cloth Sim: Connected", icon='LINKED')
+            if ac9.body_name:
+                col.label(text=f"AC9 Body: {ac9.body_name}")
+            if ac9.result_object_name:
+                col.label(text=f"AC9 Drape: {ac9.result_object_name}")
+        else:
+            col.label(text="AC9 Cloth Sim not detected (optional)", icon='INFO')
+
+        # Mannequin prep
         box = layout.box()
-        box.label(text="2. Rigging & Weights", icon='MOD_DATA_TRANSFER')
-        box.prop(props, "source_body", text="Body")
+        box.prop(props, "ac9_force_a_pose")
+        row = box.row()
+        row.enabled = (_resolve_source_body(context, rig) is not None)
+        row.operator(ATELIERSL_OT_ac9_prepare_mannequin.bl_idname, icon='MOD_CLOTH')
+        if ac9.installed:
+            box.operator(ATELIERSL_OT_ac9_open_workspace.bl_idname, icon='WORKSPACE')
+
+        # Garment ingestion
+        box = layout.box()
+        row = box.row(align=True)
+        row.prop(props, "ac9_weld_seams")
+        if props.ac9_weld_seams:
+            row.prop(props, "ac9_weld_distance", text="Dist")
+        box.operator(ATELIERSL_OT_ac9_ingest_garment.bl_idname, icon='IMPORT')
+
+
+class ATELIERSL_PT_rigging(bpy.types.Panel):
+    bl_label = "3. Rigging & Weights"
+    bl_idname = "ATELIERSL_PT_rigging"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "AtelierSL"
+
+    def draw(self, context):
+        layout = self.layout
+        props = context.scene.atelier_sl
+        rig = _resolve_active_rig(context)
+        sel_meshes = [o for o in context.selected_objects if o.type == 'MESH']
+
+        layout.prop(props, "source_body", text="Body")
         auto_body = _resolve_source_body(context, rig)
         if props.source_body is None and auto_body is not None:
-            col = box.column(align=True)
+            col = layout.column(align=True)
             col.scale_y = 0.8
             col.label(text=f"Auto-body: {auto_body.name}")
 
-        row = box.row(align=True)
+        row = layout.row(align=True)
         row.prop(props, "smooth_iterations")
         row.prop(props, "smooth_factor", slider=True)
 
-        row = box.row()
+        row = layout.row()
         row.enabled = (rig is not None and len(sel_meshes) > 0)
         row.operator(ATELIERSL_OT_bind_transfer.bl_idname, icon='MOD_ARMATURE')
 
-        row = box.row(align=True)
+        row = layout.row(align=True)
         row.enabled = len(sel_meshes) > 0
         row.operator(ATELIERSL_OT_smooth_weights.bl_idname, icon='SMOOTHCURVE')
         row.operator(ATELIERSL_OT_clean_weights.bl_idname, icon='BRUSH_DATA')
 
         if rig is not None:
-            box.operator(ATELIERSL_OT_reset_pose.bl_idname, icon='LOOP_BACK')
+            layout.operator(ATELIERSL_OT_reset_pose.bl_idname, icon='LOOP_BACK')
 
-        # ------------------------------------------------------------------
-        # Section 3: SL Pre-Flight Validator & LODs
-        # ------------------------------------------------------------------
+
+class ATELIERSL_PT_export(bpy.types.Panel):
+    bl_label = "4. Pre-Flight, LODs & Export"
+    bl_idname = "ATELIERSL_PT_export"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "AtelierSL"
+
+    def draw(self, context):
+        layout = self.layout
+        sel_meshes = [o for o in context.selected_objects if o.type == 'MESH']
+
+        # Pre-flight validation
         box = layout.box()
-        box.label(text="3. Pre-Flight & LODs", icon='CHECKMARK')
-
         row = box.row()
         row.enabled = len(sel_meshes) > 0
         row.operator(ATELIERSL_OT_validate_sl.bl_idname, icon='VIEWZOOM')
@@ -543,12 +880,9 @@ class ATELIERSL_PT_main(bpy.types.Panel):
         row.operator(ATELIERSL_OT_generate_lods.bl_idname, text="Generate LODs", icon='MOD_DECIM')
         row.operator(ATELIERSL_OT_generate_physics.bl_idname, text="Physics Hull", icon='MESH_ICOSPHERE')
 
-        # ------------------------------------------------------------------
-        # Section 4: SL Collada Export
-        # ------------------------------------------------------------------
+        # SL Collada Export
         box = layout.box()
-        box.label(text="4. Second Life Export", icon='EXPORT')
-        box.label(text=f"Selected Meshes: {len(sel_meshes)}")
+        box.label(text=f"Selected Meshes: {len(sel_meshes)}", icon='EXPORT')
         row = box.row()
         row.enabled = len(sel_meshes) > 0
         row.operator(ATELIERSL_OT_export_dae.bl_idname, icon='FILE_3D')
@@ -573,8 +907,15 @@ class ATELIERSL_PT_main(bpy.types.Panel):
 _CLASSES = (
     AtelierSLSceneProps,
     ATELIERSL_OT_import_kit,
+    ATELIERSL_OT_import_starter_zip,
+    ATELIERSL_OT_save_to_library,
+    ATELIERSL_OT_spawn_library_kit,
+    ATELIERSL_OT_delete_library_kit,
     ATELIERSL_OT_switch_pose,
     ATELIERSL_OT_reset_pose,
+    ATELIERSL_OT_ac9_prepare_mannequin,
+    ATELIERSL_OT_ac9_open_workspace,
+    ATELIERSL_OT_ac9_ingest_garment,
     ATELIERSL_OT_bind_transfer,
     ATELIERSL_OT_smooth_weights,
     ATELIERSL_OT_clean_weights,
@@ -583,6 +924,9 @@ _CLASSES = (
     ATELIERSL_OT_generate_physics,
     ATELIERSL_OT_export_dae,
     ATELIERSL_PT_main,
+    ATELIERSL_PT_ac9,
+    ATELIERSL_PT_rigging,
+    ATELIERSL_PT_export,
 )
 
 

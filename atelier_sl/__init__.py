@@ -15,6 +15,10 @@ if bpy is not None:
         importlib.reload(kit_importer)
     if "pose_tools" in locals():
         importlib.reload(pose_tools)
+    if "body_library" in locals():
+        importlib.reload(body_library)
+    if "ac9_bridge" in locals():
+        importlib.reload(ac9_bridge)
     if "rigging_tools" in locals():
         importlib.reload(rigging_tools)
     if "sl_prep" in locals():
@@ -27,6 +31,8 @@ if bpy is not None:
     from . import sl_skeleton
     from . import kit_importer
     from . import pose_tools
+    from . import body_library
+    from . import ac9_bridge
     from . import rigging_tools
     from . import sl_prep
     from . import sl_dae_exporter

@@ -111,15 +111,21 @@ AtelierSL/
 │   ├── blender_manifest.toml     # schema_version 1.0.0, blender_version_min 5.2.0
 │   ├── __init__.py               # Extension register/unregister
 │   ├── sl_skeleton.py            # Canonical SL Bento + Collision Volume hierarchy & default scales
-│   ├── kit_importer.py           # Universal vendor .blend normalizer & local library manager
-│   ├── rigging_tools.py          # Bind to SL rig, smart weight transfer, 4-bone clamp/normalize
-│   ├── sl_prep.py                # Pre-flight validator (8 mats, 4 weights, UVs, LOD parity)
+│   ├── kit_importer.py           # Universal vendor .blend normalizer
+│   ├── pose_tools.py             # Lossless A-Pose <-> T-Pose switcher with SL bind_mat updates
+│   ├── body_library.py           # Local Normalized Body Library + direct Ruth2/Roth2 ZIP importer
+│   ├── ac9_bridge.py             # Optional AC9 Cloth Sim mannequin & draped garment handoff
+│   ├── rigging_tools.py          # Bind to SL rig, smart weight transfer, smoothing & 4-bone hygiene
+│   ├── sl_prep.py                # Pre-flight validator (8 mats, 4 weights, UVs, LOD parity) & LOD/Phys
 │   ├── sl_dae_exporter.py        # Pure-Python SL Collada 1.4.1 exporter (rigged + unrigged)
-│   ├── ac9_bridge.py             # Optional AC9 Cloth Sim mannequin & drape handoff
-│   └── ui.py                     # Unified N-panel ("AtelierSL") & operators
+│   └── ui.py                     # Unified 4-panel N-panel UI ("AtelierSL") & 17 operators
+├── resources/                    # Bundled test garment (short-t-shirt-larax-retopo.Legacy.obj)
 └── tests/                        # Headless Blender 5.3.1 automated verification suite
     ├── test_kit_importer.py      # Normalization tests across all vendor kits
-    └── test_dae_exporter.py      # Collada XML schema, matrix, weight & round-trip tests
+    ├── test_dae_exporter.py      # Collada XML schema, matrix, weight & round-trip tests
+    ├── test_pose_tools.py        # Lossless T <-> A pose switching & SL bind_mat math tests
+    ├── test_milestone2.py        # Rigging, weight hygiene, pre-flight, LOD & physics hull tests
+    └── test_milestone3.py        # Body library, Ruth2/Roth2 ZIP & live AC9 bridge tests
 ```
 
 ---

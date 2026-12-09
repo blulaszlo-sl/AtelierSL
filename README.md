@@ -10,6 +10,8 @@ AtelierSL removes the headache of juggling old Blender versions, paid rigging ad
 
 - **Universal Body Dev-Kit Importer ("Bring Your Own Kit"):** Open almost any Second Life `.blend` dev kit—even old Blender 2.79, 2.8, or 3.3 Avastar kits or Blender 4.5 Standalone kits—straight inside Blender 5+. AtelierSL cleans out broken legacy controls, turns the avatar to face forward, and keeps the exact rigging data Second Life expects.
 - **One-Click A-Pose ↔ T-Pose Switching:** Switch any imported body cleanly between **A-Pose (45°)** and **T-Pose (0°)** for draping or fitting garments, with lossless restoration and automatic SL bind-matrix updates so sleeves upload accurately from either pose.
+- **One-Click Rigging, Weight Transfer & Hygiene:** Bind a garment to the SL rig, transfer weights from the visible body, smooth transitions, enforce Second Life's max-4 bones per vertex, normalize weights, and prune unused groups in a single click.
+- **SL Pre-Flight Validator, LOD & Physics Helpers:** Catch SL upload errors *before* exporting (>8 materials, >110 joints, >4 weights/vert, unweighted vertices, unapplied transforms, missing UVs), generate matching `MED`/`LOW`/`LOWEST` LODs, and build low-poly convex-hull physics shapes for unrigged props.
 - **Built-In Second Life `.dae` Exporter for Blender 5+:** Blender removed its old Collada exporter after version 4.5. AtelierSL includes a brand-new exporter written specifically for Second Life rigged, fitted-mesh (Bento + Collision Volumes), and unrigged uploads.
 - **Free Starter Bodies (Ruth2 & Roth2):** Works right away with the free open-source **Ruth2** (female, with partial Maitreya Lara 5.3 fit compatibility) and **Roth2** (male) mesh bodies—ideal for creators who do not yet own proprietary vendor kits.
 - **Optional Cloth Simulation (AC9 Cloth Sim / Marvelous Designer):** Works alongside **[AC9 Cloth Sim](https://openfashion-labs.github.io/ac9_cloth_sim/)**—a free, open-source replacement for paid cloth software like **Marvelous Designer**—directly inside Blender 5.2+ for 2D-pattern sewing and 3D draping. You can also import `.obj` garments made in Marvelous Designer, CLO3D, or modeled by hand in Blender.
@@ -113,35 +115,33 @@ Before testing rigged clothing, try a 1-minute unrigged upload using the include
 
 ---
 
-### Step 4: Test Option B — Rig & Export a Fitted Garment (Manual Workflow)
-> *Note: Milestone 2 will add a one-click "Bind & Transfer Weights" button in the AtelierSL panel. These manual Blender steps will always remain documented here as a reliable alternative and so you understand what happens under the hood.*
+### Step 4: Test Option B — Rig & Export a Fitted Garment
 
+#### Fast One-Click Method (Recommended)
 1. **Import or create your garment positioned over the normalized body:**
-   - **Easiest option (included test t-shirt):** Go to **File → Import → Wavefront (.obj)** and select `AtelierSL/resources/short-t-shirt-larax-retopo.Legacy.obj`. Make sure your imported body is in **A-Pose (45°)** (click **`A-Pose (45°)`** in the AtelierSL panel if you imported a T-pose body!). Move/scale the t-shirt slightly if needed so it wraps cleanly around the torso and shoulders.
-   - *(Alternative: create a simple cylinder around the torso, delete the top/bottom cap faces, add loop cuts with `Ctrl + R`, and unwrap with `Tab` → `A` → `U` → **Smart UV Project**.)*
-   - In **Object Mode**, select your garment and press **`Ctrl + A` → All Transforms**.
-2. **Transfer weights from the body to your garment:**
-   - Select your **garment**.
-   - Open the **Modifiers** tab (blue wrench icon in the right-hand Properties panel).
-   - Click **Add Modifier → Edit → Data Transfer**.
-   - Set **Source** to the visible body mesh (e.g., `1. Legacy (f) Bare Foot` or `1. LaraX_DevKit`).
-   - In the modifier, check the **Vertex Data** box, click **Vertex Groups**, and set **Mapping** to **Nearest Face Interpolated**.
-   - Click **Generate Data Layers**, then click the little down-arrow next to the modifier's camera icon and click **Apply**.
-3. **Connect your garment to the normalized SL skeleton:**
-   - Still with your **garment** selected, click **Add Modifier → Deform → Armature**.
-   - Set **Object** to the AtelierSL rig (it ends in `_SL_Rig`, e.g., `Legacy_SL_Rig`).
-   - *(Optional)* Hold `Shift`, click the `_SL_Rig`, press `Ctrl + P` → **Object (Keep Transform)** to keep your Outliner organized.
+   - **Easiest option (included test t-shirt):** Go to **File → Import → Wavefront (.obj)** and select `AtelierSL/resources/short-t-shirt-larax-retopo.Legacy.obj`. Make sure your imported body is in **A-Pose (45°)** (click **`A-Pose (45°)`** in the AtelierSL panel if you imported a T-pose body!). Adjust position/scale slightly if needed so it wraps cleanly around the torso and shoulders.
+2. **Bind & Transfer Weights in one click:**
+   - Select **only your garment mesh** in Object Mode.
+   - In the **AtelierSL** panel under **2. Rigging & Weights**:
+     - Leave **Body** blank to use the auto-detected visible body mesh (shown as `Auto-body: ...`), or pick a specific body mesh manually.
+     - Keep **Smooth Passes** at `2` (or set `0` if you prefer raw nearest-surface weights).
+     - Click **Bind & Transfer Weights**.
+   - AtelierSL automatically applies transforms, transfers SL bone weights from the body, smooths rough transitions, enforces Second Life's max-4 weights/vertex limit, normalizes to `1.0`, prunes empty groups, and binds the garment to the `_SL_Rig`.
+3. **Run SL Pre-Flight Check (and optional LODs):**
+   - Still with your garment selected, under **3. Pre-Flight & LODs**, click **Check SL Readiness**. Confirm the box shows **Ready (0 issues)** (if you edited weights manually later, click **Smooth Weights** or **Clean & Limit (Max 4)** to fix warnings).
+   - *(Optional)* Click **Generate LODs** to create `MED`, `LOW`, and `LOWEST` copies in an `AtelierSL LODs:` collection (weights, UVs, and materials preserved) for lower Land Impact / custom LOD upload.
+   - *(For unrigged props)* Click **Physics Hull** to create a lightweight `<name>_PHYS` convex hull for the SL Uploader's Physics tab.
 4. **Export your rigged `.dae` file:**
-   - Click **only your garment mesh** in the 3D Viewport (do **not** select the body mesh or the rig — `Selected Meshes: 1` should appear in the AtelierSL panel).
-   - Click **Export Second Life (.dae)**.
-   - **Give your export a clear filename** (e.g., `test_tshirt_legacy.dae`).
-   - In the save dialog's right-hand options sidebar, keep all three default boxes checked:
-     - `[x] Rotate to SL +X Forward`
-     - `[x] Export Rigged / Fitted Mesh`
-     - `[x] Apply Non-Armature Modifiers`
-   - Click **Export Second Life (.dae)**.
-   - **Confirming the export:** Look at the **Last Export** summary box right inside the **AtelierSL** N-panel (it displays the filename, `Rigged (N joints)`, triangle count, and any warnings).
-     - *Want to see Blender's full history log too?* Click the Editor Type icon in the top-left corner of any Blender panel and switch it to **Scripting → Info** (or on Windows, click **Window → Toggle System Console** in the top menu bar).
+   - Under **4. Second Life Export**, confirm `Selected Meshes: 1` (only your garment selected) and click **Export Second Life (.dae)**.
+   - Give your export a clear filename (e.g., `test_tshirt_legacy.dae`), keep all three default boxes checked (`Rotate to SL +X Forward`, `Export Rigged / Fitted Mesh`, `Apply Non-Armature Modifiers`), and click **Export Second Life (.dae)**.
+   - Confirm the result right inside the **Last Export** box in the AtelierSL panel. *(Want Blender's full log too? Switch any editor corner to **Scripting → Info**, or on Windows click **Window → Toggle System Console**.)*
+
+#### Manual Blender Method (Alternative)
+If you prefer to perform the rigging steps manually without using the one-click button:
+1. Position your garment over the body, confirm it has a UV map, and in Object Mode press **`Ctrl + A` → All Transforms**.
+2. **Transfer weights:** Open the **Modifiers** tab (blue wrench) → **Add Modifier → Edit → Data Transfer** → set **Source** to the visible body mesh → check **Vertex Data** → click **Vertex Groups** → set **Mapping** to **Nearest Face Interpolated** → click **Generate Data Layers** → click the down-arrow and choose **Apply**.
+3. **Connect to the SL rig:** Click **Add Modifier → Deform → Armature** → set **Object** to the `_SL_Rig`. *(Optional)* Hold `Shift`, click `_SL_Rig`, press `Ctrl + P` → **Object (Keep Transform)**.
+4. Follow Steps 3–4 above to check readiness and export your `.dae`.
 
 ---
 
@@ -152,7 +152,7 @@ Nearest-surface weight transfer gets you ~90% of the way there, especially on fo
    - Select the `_SL_Rig` armature and switch to **Pose Mode** (`Ctrl + Tab` → **Pose Mode**).
    - Click an upper arm bone (`mShoulderLeft`) or torso bone (`mTorso` / `mChest`) and press **`R`** to rotate it.
    - Watch your garment bend: look for sharp spikes, armpit pinching, or stray vertices sticking to the wrong side (e.g., inside sleeve sticking to the ribs).
-   - When finished testing, press **`A`** (select all bones) then **`Alt + R`** (clear rotations) and **`Alt + G`** (clear locations) to return to rest pose. Switch back to **Object Mode**.
+   - When finished testing, click **Reset Test Pose** in the AtelierSL panel (or press **`A`** then **`Alt + R`** and **`Alt + G`**) to snap back to rest pose. Switch back to **Object Mode**.
 2. **Inspect bone weights visually in Weight Paint Mode:**
    - Select your **garment** and switch to **Weight Paint** mode (`Ctrl + Tab` → **Weight Paint**).
    - Open the green triangle **Data** tab in the Properties panel and expand **Vertex Groups**.
@@ -199,10 +199,10 @@ Nearest-surface weight transfer gets you ~90% of the way there, especially on fo
 
 - [x] **Architecture & Multi-Kit Audit** (6 proprietary kits + Ruth2 & Roth2 verified in Blender 5.3.1)
 - [x] **v1.0 — Milestone 1:** Extension scaffold, Universal Kit Normalizer, Lossless A-Pose ↔ T-Pose Switcher, Pure-Python SL Collada 1.4.1 Exporter + automated test suite
-- [ ] **v1.0 — Milestone 2:** One-click Bind & Smart Weight Transfer, 4-bone Weight Hygiene, Pre-Flight SL Validator, LOD helpers
+- [x] **v1.0 — Milestone 2:** One-click Bind & Smart Weight Transfer, Topological Smoothing & 4-bone Weight Hygiene, Pre-Flight SL Validator, LOD & Physics Hull generators
 - [ ] **v1.0 — Milestone 3:** AC9 Cloth Sim Bridge, Local Body Library Browser, and Optional Free Starter Bodies Pack (**Ruth2** & **Roth2**)
 - [ ] **v1.0 — Milestone 4:** Second Life Beta Grid (Aditi) upload verification & public extension `.zip` release
-- [ ] **v2.0:** Live SL Appearance Sliders (`avatar_lad.xml`), QA pose library, and cross-body refitting tools
+- [ ] **v2.0:** Live SL Appearance Sliders (`avatar_lad.xml`), leg-spread stance toggle for inner-thigh/crotch weight painting, QA pose library, and cross-body refitting tools
 
 ---
 

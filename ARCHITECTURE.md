@@ -144,5 +144,5 @@ AtelierSL/
 
 ### Version 2.0 — Appearance Sliders & Multi-Body Refitting
 - Live SL **Appearance Slider** simulation driven directly by Linden Lab's public `avatar_lad.xml` bone/collision-volume transforms.
-- Test-pose library (stand, walk, sit, arms-raised, dance) for weight-painting QA.
+- **Leg-spread / stance pose toggle** (abducting `mHipLeft` / `mHipRight` cleanly) to simplify weight-painting inner thighs, trousers, and crotch seams, plus a general QA test-pose library (stand, walk, sit, arms-raised, dance).
 - Cross-body refitting helpers (adapt a garment fitted for Body A onto Body B).

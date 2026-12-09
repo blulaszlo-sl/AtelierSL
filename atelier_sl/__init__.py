@@ -13,6 +13,8 @@ if bpy is not None:
         importlib.reload(sl_skeleton)
     if "kit_importer" in locals():
         importlib.reload(kit_importer)
+    if "pose_tools" in locals():
+        importlib.reload(pose_tools)
     if "sl_dae_exporter" in locals():
         importlib.reload(sl_dae_exporter)
     if "ui" in locals():
@@ -20,6 +22,7 @@ if bpy is not None:
 
     from . import sl_skeleton
     from . import kit_importer
+    from . import pose_tools
     from . import sl_dae_exporter
     from . import ui
 

@@ -28,6 +28,12 @@ All six reference developer kits were inspected directly inside **Blender 5.3.1*
 | **Maitreya Lara 5.3 (2020)** | 2.79 | Avastar 2.x | 292 / 380 (`133 m*`, `27 CV`) | **-Y** (Blender front) | **T-pose** (`mWrist Z≈1.52`) | `scale0/rot0/pos0/mat0` (no `bind_mat`) | 220 control bones, 19 `CustomShape_*` wires |
 | **eBODY Curvy & Classic v1.1** | 2.90 | Avastar 2.x | 155 / 418 (`133 m*`, `27 CV`) | **-Y** (Blender front) | **T-pose** (`mWrist Z≈1.52`) | `scale0/rot0/pos0/mat0` (no `bind_mat`) | 258 control bones, 43 `CustomShape_*` wires |
 | **EVE Cristal & Ruby** | 2.79 | Avastar 2.x | 217 / 392 (`133 m*`, `27 CV`) | **-Y** (Blender front) | **T-pose** (`mWrist Z≈1.52`) | `scale0/rot0/pos0/mat0` (no `bind_mat`) | 232 control bones, broken legacy constraints |
+| **Ruth2 v4 / v3 (Free Open-Source)** | 2.83 | Partial / Avastar | 128–159 (`102–133 m*`, `26 CV`) | **-Y** (Blender front) | **T-pose** | Synthesized SL bind/rest matrices | Legacy Avastar ctrl bones (v3) |
+| **Roth2 v2 (Free Open-Source)** | 2.80 | Partial / Avastar | 123 (`97 m*`, `26 CV`) | **-Y** (Blender front) | **T-pose** | Synthesized SL bind/rest matrices | None |
+
+### Open-Source Starter Bodies Strategy (Ruth2 & Roth2)
+Both **Ruth2** (female, with partial Maitreya Lara 5.3 fit compatibility) and **Roth2** (male) are community open-source mesh bodies licensed under **AGPL-3.0-or-later** (UV maps and base head **CC-BY** Linden Lab; original Avastar rig components are stripped completely during AtelierSL normalization).
+- To keep AtelierSL's core Blender extension small and cleanly `GPL-3.0-or-later` while giving new creators an immediate starting point without proprietary vendor kits, normalized **Ruth2** and **Roth2** bodies will be offered as an **optional Starter Bodies Pack** (preserving their full upstream `LICENSE.md` and author attribution for Shin Ingen, Ada Radius, and the RuthAndRoth contributors).
 
 ### Key Technical Takeaways from the Audit
 1. **How Standalone SL Kits Work Without Avastar:**

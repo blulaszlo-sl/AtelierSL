@@ -8,11 +8,11 @@
 1. **Zero Proprietary Assets or Code (Bring Your Own Kit / BYOK):**
    Vendor developer kits (Maitreya, MESHBODY Legacy, eBODY, EVE, etc.) are copyrighted and governed by strict EULAs forbidding redistribution of meshes or weights. AtelierSL ships **no vendor meshes, weights, or third-party addon code** (no Avastar code, no MESHBODY assets). Instead, users point AtelierSL at their own legally acquired `.blend` dev kit, and AtelierSL normalizes it locally into a unified internal library.
 2. **Modern Blender First (Blender 5.2+ / 5.3.1):**
-   Blender 4.5 LTS was the final version to include Blender's legacy C++ OpenCOLLADA exporter, while modern cloth simulation tools like **AC9 Cloth Sim** (`0.6.1+`) require Blender `5.2.0+`. Rather than splitting workflows across multiple Blender versions, AtelierSL targets **Blender 5.2+** and includes a dedicated, pure-Python **Second Life Collada 1.4.1 (`.dae`) exporter** tailored specifically to SL's rigged/fitted-mesh/Bento requirements.
+   Blender 4.5 LTS was the final version to include Blender's legacy C++ OpenCOLLADA exporter, while modern Blender 5.2+ workflows and extensions move forward without it. Rather than splitting workflows across multiple Blender versions, AtelierSL targets **Blender 5.2+** and includes a dedicated, pure-Python **Second Life Collada 1.4.1 (`.dae`) exporter** tailored specifically to SL's rigged/fitted-mesh/Bento requirements.
 3. **One Canonical Workspace Convention:**
    Vendor kits disagree on Blender version (`2.79` through `4.5`), facing axis (`+X` vs `-Y`), rest pose (`A-pose` vs `T-pose`), and rig complexity (`148` clean deform bones vs `418` Avastar control/IK bones). AtelierSL normalizes every kit into a single clean workspace format while preserving exact SL bind/rest transform math.
-4. **Composable & Optional Tool Integration:**
-   AtelierSL integrates cleanly with **AC9 Cloth Sim** (via its read-only `ac9_companion_state(context)` hook and seam-welded retopo output) without vendoring or reverse-engineering it, and remains 100% usable for creators who model or sculpt garments directly in Blender.
+4. **Cloth-Simulator Agnostic Design:**
+   AtelierSL does not hard-code or depend on any single cloth simulation tool. Because every normalized body lives in standard Blender `-Y` forward, 1:1 metric space (and switches cleanly between A-Pose and T-Pose), garments imported from **Marvelous Designer**, **Fashion Craft**, **AC9 Cloth Sim**, CLO3D, or modeled directly in Blender all enter the exact same rigging, validation, and `.dae` export pipeline. See [Tutorial.md](Tutorial.md).
 
 ---
 
@@ -43,7 +43,7 @@ Both **Ruth2** (female, with partial Maitreya Lara 5.3 fit compatibility) and **
    In Blender 4.5, enabling `sl+OpenSim Rigged` + `Keep Bind Info` simply consumed `bind_mat` and `rest_mat` during Collada export.
 2. **Coordinate System Divergence (`+X` vs `-Y`):**
    - Second Life natively uses **+X forward, +Y left, +Z up** (1 unit = 1 meter). Legacy Standalone kits are authored in SL native (`+X` forward).
-   - Blender's Front View (`Numpad 1`), AC9 Cloth Sim, and all Avastar-based dev kits use **-Y forward, +X left, +Z up** (a `-90°` Z rotation relative to SL native).
+   - Blender's Front View (`Numpad 1`) and all Avastar-based dev kits use **-Y forward, +X left, +Z up** (a `-90°` Z rotation relative to SL native).
 3. **Pose Divergence (`A-pose` vs `T-pose`):**
    - Modern kits (Legacy f/m, Maitreya LaraX) use an **A-pose** (`mWrist Z ≈ 1.20m`), which drapes far better for shoulder/sleeve cloth simulation.
    - Older kits (Maitreya Lara 2020, eBODY, EVE) use a **T-pose** (`mWrist Z ≈ 1.52m`).
@@ -90,12 +90,11 @@ Because we control both `INV_BIND_MATRIX` and joint `<matrix>` directly in Pytho
 
 ---
 
-## 4. AC9 Cloth Sim Integration Architecture
+## 4. External Cloth Simulator Interoperability
 
-**AC9 Cloth Sim (`0.6.1+`)** is a GPL-3.0-or-later Blender `5.2+` extension using NVIDIA Warp/Newton for 2D-pattern-to-3D garment draping. AtelierSL treats AC9 as an **optional, loosely coupled companion**:
-- **Detection:** Checks whether `ac9_cloth_sim` is enabled and queries `ac9_companion_state(context)` (read-only).
-- **Mannequin Preparation:** Generates a clean, sealed/unified collision mannequin mesh from the active normalized SL body (already facing `-Y` at 1:1 metric scale, matching AC9's expectations).
-- **Garment Ingestion:** Imports AC9's draped output (or its `export_retopo.py` seam-welded guide mesh with real-scale flat pattern UVs `UVMap_Flattened`), freezes the simulation frame, and hands the mesh directly into AtelierSL's retopology/cleanup, weight-transfer, LOD, and SL `.dae` export pipeline.
+AtelierSL intentionally stays decoupled from third-party cloth simulation add-ons and external garment design packages. Interoperability relies exclusively on standard Blender workspace conventions (`-Y` forward, `+Z` up, `1.0 BU = 1.0 m`) and standard exchange formats (`.obj`, `.fbx`, `.glb`/glTF, or in-scene Blender meshes):
+- **Mannequin Export:** Any normalized body (switched to A-Pose or T-Pose as needed) can be exported directly via Blender's built-in OBJ/FBX/glTF exporters for external tools (**Marvelous Designer**, **Fashion Craft**, CLO3D), or duplicated as a static mesh inside Blender for Blender-based cloth tools (**AC9 Cloth Sim**, native Blender Cloth).
+- **Garment Import & Cleanup:** Imported or converted garment meshes undergo standard cleanup (remove simulation/shape-key helpers, weld seam boundaries if needed, verify UVs and transforms) before entering AtelierSL's `rigging_tools` → `sl_prep` → `sl_dae_exporter` pipeline. Detailed workflows are documented in [Tutorial.md](Tutorial.md).
 
 ---
 
@@ -105,6 +104,8 @@ Because we control both `INV_BIND_MATRIX` and joint `<matrix>` directly in Pytho
 AtelierSL/
 ├── ARCHITECTURE.md
 ├── README.md
+├── Tutorial.md                   # Cloth simulator import guide (Marvelous Designer, Fashion Craft, AC9)
+├── TODO.md                       # Active roadmap & documentation tasks
 ├── LICENSE                       # GPL-3.0-or-later
 ├── .gitignore
 ├── atelier_sl/                   # Blender 5+ Extension package
@@ -115,18 +116,17 @@ AtelierSL/
 │   ├── pose_tools.py             # Lossless A-Pose <-> T-Pose switcher with SL bind_mat updates
 │   ├── rig_display.py            # Bone display styles (Stick/Octahedral/Wire) & SL Bone Collections
 │   ├── body_library.py           # Local Normalized Body Library + direct Ruth2/Roth2 ZIP importer
-│   ├── ac9_bridge.py             # Optional AC9 Cloth Sim mannequin & draped garment handoff
 │   ├── rigging_tools.py          # Bind to SL rig, smart weight transfer, smoothing & 4-bone hygiene
 │   ├── sl_prep.py                # Pre-flight validator (8 mats, 4 weights, UVs, LOD parity) & LOD/Phys
 │   ├── sl_dae_exporter.py        # Pure-Python SL Collada 1.4.1 exporter (rigged + unrigged)
-│   └── ui.py                     # Unified 5-panel N-panel UI ("AtelierSL") & 20 operators
+│   └── ui.py                     # Unified 3-section N-panel UI (+ Rig Display sub-panel) & 17 operators
 ├── resources/                    # Bundled test garment (short-t-shirt-larax-retopo.Legacy.obj)
 └── tests/                        # Headless Blender 5.3.1 automated verification suite
     ├── test_kit_importer.py      # Normalization tests across all vendor kits
     ├── test_dae_exporter.py      # Collada XML schema, matrix, weight & round-trip tests
     ├── test_pose_tools.py        # Lossless T <-> A pose switching & SL bind_mat math tests
     ├── test_milestone2.py        # Rigging, weight hygiene, pre-flight, LOD & physics hull tests
-    └── test_milestone3.py        # Body library, Ruth2/Roth2 ZIP & live AC9 bridge tests
+    └── test_milestone3.py        # Body library, Ruth2/Roth2 ZIP & Rig Display tests
 ```
 
 ---
@@ -145,11 +145,11 @@ AtelierSL/
   - `sl_prep.py`: Pre-flight validator (materials ≤8, UVs, transforms, >4 influences, >110 joints, unweighted vertices, LOD material parity) + LOD (`MED`/`LOW`/`LOWEST`) and unrigged convex-hull physics generators.
 - **Milestone 3 (Complete — Ready for User Hands-On Testing):**
   - `body_library.py`: Local Normalized Body Library (compressed `.blend` + `.json` save/list/spawn/delete) + direct `Ruth2-master.zip` / `Roth2-master.zip` starter importer.
-  - `ac9_bridge.py`: Read-only AC9 detection (`ac9_companion_state`), A-Pose collision mannequin prep + auto-assignment to `scene.ac9_cloth_sim.body`, and draped garment ingestion (muting `UVMap_Flattened`, welding seam gaps, preserving flat-pattern UVs).
   - `rig_display.py`: Blender 5 native Bone Collections & color-coded SL bone visibility grid (`Torso`, `Arms`, `Legs`, `Collision Vol`, `Hands`, `Face`, `Wings/Tail`), display styles (`Octahedral`/`Stick`/`Wire`), flags (`X-Ray`/`Names`/`Axes`), and presets (`Clothing`/`SL Base`/`Volume`/`All`).
-- **Milestone 4 (Next — Packaging, Licensing & Multi-Body Release):**
-  - End-to-end user testing of Milestone 3 (AC9 drape → ingest → rig → SL/Aditi upload, Body Library, Rig Display) across Legacy, Maitreya LaraX, eBODY, EVE, and Ruth2/Roth2, resolving any edge cases.
-  - Include full open-source license & attribution files inside both the repo and the packaged `atelier_sl/` extension (`LICENSE` for `GPL-3.0-or-later` + `THIRD_PARTY_NOTICES.md` covering Ruth2/Roth2 `AGPL-3.0-or-later`, Linden Lab `CC-BY` UV/skeleton specs, and AC9 Cloth Sim companion attribution).
+- **Milestone 4 (Next — Packaging, Documentation, Licensing & Multi-Body Release):**
+  - End-to-end user testing of Milestone 3 (Body Library, Rig Display, cloth-sim garment import → rig → SL/Aditi upload) across Legacy, Maitreya LaraX, eBODY, EVE, and Ruth2/Roth2, resolving any edge cases.
+  - Expand [Tutorial.md](Tutorial.md) with verified walkthroughs for Marvelous Designer, Fashion Craft, and AC9 Cloth Sim (see [TODO.md](TODO.md)).
+  - Include full open-source license & attribution files inside both the repo and the packaged `atelier_sl/` extension (`LICENSE` for `GPL-3.0-or-later` + `THIRD_PARTY_NOTICES.md` covering Ruth2/Roth2 `AGPL-3.0-or-later` and Linden Lab `CC-BY` UV/skeleton specs).
   - Add a repeatable build script (`blender --command extension build`) to produce a verified public release `.zip` (`atelier_sl-1.0.0.zip`), add `CHANGELOG.md`, and push to a non-GitHub git remote.
 
 ### Version 2.0 — Appearance Sliders & Multi-Body Refitting

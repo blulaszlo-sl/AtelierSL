@@ -10,13 +10,6 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from .ac9_bridge import (
-    find_ac9_garment_candidate,
-    get_ac9_status,
-    ingest_ac9_garment,
-    is_ac9_available,
-    prepare_ac9_mannequin,
-)
 from .body_library import (
     delete_library_kit,
     import_starter_zip,
@@ -135,24 +128,6 @@ class AtelierSLSceneProps(bpy.types.PropertyGroup):
         default=0.5,
         min=0.05,
         max=1.0,
-    )
-    ac9_force_a_pose: BoolProperty(
-        name="Use A-Pose for Mannequin",
-        description="Automatically switch the body to A-Pose (45°) before creating the cloth-draping mannequin",
-        default=True,
-    )
-    ac9_weld_seams: BoolProperty(
-        name="Weld Open Seams",
-        description="Merge close seam boundary vertices when ingesting a draped garment",
-        default=True,
-    )
-    ac9_weld_distance: FloatProperty(
-        name="Weld Dist (m)",
-        description="Maximum distance in meters for welding seam edges on draped garments",
-        default=0.0015,
-        min=0.0001,
-        max=0.02,
-        precision=4,
     )
 
 
@@ -424,96 +399,7 @@ class ATELIERSL_OT_bone_preset(bpy.types.Operator):
 
 
 # ---------------------------------------------------------------------------
-# Section 2 Operators: AC9 Cloth Sim Bridge
-# ---------------------------------------------------------------------------
-
-class ATELIERSL_OT_ac9_prepare_mannequin(bpy.types.Operator):
-    """Prepare a clean static collision mannequin from your SL body and assign it to AC9 Cloth Sim"""
-    bl_idname = "ateliersl.ac9_prepare_mannequin"
-    bl_label = "Prepare Draping Mannequin"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    def execute(self, context):
-        rig = _resolve_active_rig(context)
-        source_body = _resolve_source_body(context, rig)
-        if source_body is None:
-            self.report({'ERROR'}, "No visible body mesh found. Import or spawn a body kit first.")
-            return {'CANCELLED'}
-
-        props = context.scene.atelier_sl
-        try:
-            mann_obj, rep = prepare_ac9_mannequin(
-                source_body_obj=source_body,
-                arm_obj=rig,
-                context=context,
-                ensure_a_pose=props.ac9_force_a_pose,
-                assign_to_ac9=True,
-            )
-        except Exception as exc:
-            self.report({'ERROR'}, f"Mannequin preparation failed: {exc}")
-            return {'CANCELLED'}
-
-        ac9_note = " & assigned to AC9 Body" if rep.assigned_to_ac9 else " (ready for cloth sim)"
-        self.report(
-            {'INFO'},
-            f"Created '{rep.mannequin_name}' ({rep.pose_used}, {rep.vertex_count} verts){ac9_note}.",
-        )
-        return {'FINISHED'}
-
-
-class ATELIERSL_OT_ac9_open_workspace(bpy.types.Operator):
-    """Switch Blender to AC9 Cloth Sim's 2D Pattern + 3D Drape workspace"""
-    bl_idname = "ateliersl.ac9_open_workspace"
-    bl_label = "Open AC9 Pattern Workspace"
-    bl_options = {'REGISTER'}
-
-    def execute(self, context):
-        if not is_ac9_available(context) or not hasattr(bpy.ops, "ac9_cloth_sim"):
-            self.report({'ERROR'}, "AC9 Cloth Sim extension is not enabled.")
-            return {'CANCELLED'}
-        try:
-            bpy.ops.ac9_cloth_sim.work_screen()
-        except Exception as exc:
-            self.report({'ERROR'}, f"Could not open AC9 workspace: {exc}")
-            return {'CANCELLED'}
-        return {'FINISHED'}
-
-
-class ATELIERSL_OT_ac9_ingest_garment(bpy.types.Operator):
-    """Freeze & weld an AC9 draped garment (or selected cloth mesh) into a clean SL garment copy"""
-    bl_idname = "ateliersl.ac9_ingest_garment"
-    bl_label = "Ingest Draped Garment"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    def execute(self, context):
-        props = context.scene.atelier_sl
-        candidate = find_ac9_garment_candidate(context)
-        if candidate is None:
-            self.report({'ERROR'}, "No AC9 draped garment found; select your draped garment mesh first.")
-            return {'CANCELLED'}
-
-        try:
-            garment_obj, rep = ingest_ac9_garment(
-                source_obj=candidate,
-                context=context,
-                weld_seams=props.ac9_weld_seams,
-                weld_distance=props.ac9_weld_distance,
-            )
-        except Exception as exc:
-            self.report({'ERROR'}, f"Garment ingestion failed: {exc}")
-            return {'CANCELLED'}
-
-        uv_note = "UV preserved" if rep.has_uv_map else "no UV map"
-        self.report(
-            {'INFO'},
-            f"Ingested '{rep.garment_name}' ({rep.vertices_after_weld} verts, "
-            f"welded {rep.welded_vertices} seam verts, {uv_note}). Ready to Bind & Transfer Weights!",
-        )
-        return {'FINISHED'}
-
-
-# ---------------------------------------------------------------------------
-# Section 3 Operators: Rigging & Weight Hygiene
+# Section 2 Operators: Rigging & Weight Hygiene
 # ---------------------------------------------------------------------------
 
 class ATELIERSL_OT_bind_transfer(bpy.types.Operator):
@@ -622,7 +508,7 @@ class ATELIERSL_OT_clean_weights(bpy.types.Operator):
 
 
 # ---------------------------------------------------------------------------
-# Section 4 Operators: Pre-Flight Validator, LODs, Physics & SL Collada Export
+# Section 3 Operators: Pre-Flight Validator, LODs, Physics & SL Collada Export
 # ---------------------------------------------------------------------------
 
 class ATELIERSL_OT_validate_sl(bpy.types.Operator):
@@ -905,51 +791,8 @@ class ATELIERSL_PT_rig_display(bpy.types.Panel):
             op.preset = preset_id
 
 
-class ATELIERSL_PT_ac9(bpy.types.Panel):
-    bl_label = "2. Cloth Sim Bridge (AC9)"
-    bl_idname = "ATELIERSL_PT_ac9"
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "AtelierSL"
-
-    def draw(self, context):
-        layout = self.layout
-        props = context.scene.atelier_sl
-        rig = _resolve_active_rig(context)
-        ac9 = get_ac9_status(context)
-
-        # Connection status
-        col = layout.column(align=True)
-        col.scale_y = 0.85
-        if ac9.installed:
-            col.label(text="AC9 Cloth Sim: Connected", icon='LINKED')
-            if ac9.body_name:
-                col.label(text=f"AC9 Body: {ac9.body_name}")
-            if ac9.result_object_name:
-                col.label(text=f"AC9 Drape: {ac9.result_object_name}")
-        else:
-            col.label(text="AC9 Cloth Sim not detected (optional)", icon='INFO')
-
-        # Mannequin prep
-        box = layout.box()
-        box.prop(props, "ac9_force_a_pose")
-        row = box.row()
-        row.enabled = (_resolve_source_body(context, rig) is not None)
-        row.operator(ATELIERSL_OT_ac9_prepare_mannequin.bl_idname, icon='MOD_CLOTH')
-        if ac9.installed:
-            box.operator(ATELIERSL_OT_ac9_open_workspace.bl_idname, icon='WORKSPACE')
-
-        # Garment ingestion
-        box = layout.box()
-        row = box.row(align=True)
-        row.prop(props, "ac9_weld_seams")
-        if props.ac9_weld_seams:
-            row.prop(props, "ac9_weld_distance", text="Dist")
-        box.operator(ATELIERSL_OT_ac9_ingest_garment.bl_idname, icon='IMPORT')
-
-
 class ATELIERSL_PT_rigging(bpy.types.Panel):
-    bl_label = "3. Rigging & Weights"
+    bl_label = "2. Rigging & Weights"
     bl_idname = "ATELIERSL_PT_rigging"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -986,7 +829,7 @@ class ATELIERSL_PT_rigging(bpy.types.Panel):
 
 
 class ATELIERSL_PT_export(bpy.types.Panel):
-    bl_label = "4. Pre-Flight, LODs & Export"
+    bl_label = "3. Pre-Flight, LODs & Export"
     bl_idname = "ATELIERSL_PT_export"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -1061,9 +904,6 @@ _CLASSES = (
     ATELIERSL_OT_set_bone_style,
     ATELIERSL_OT_toggle_bone_group,
     ATELIERSL_OT_bone_preset,
-    ATELIERSL_OT_ac9_prepare_mannequin,
-    ATELIERSL_OT_ac9_open_workspace,
-    ATELIERSL_OT_ac9_ingest_garment,
     ATELIERSL_OT_bind_transfer,
     ATELIERSL_OT_smooth_weights,
     ATELIERSL_OT_clean_weights,
@@ -1073,7 +913,6 @@ _CLASSES = (
     ATELIERSL_OT_export_dae,
     ATELIERSL_PT_main,
     ATELIERSL_PT_rig_display,
-    ATELIERSL_PT_ac9,
     ATELIERSL_PT_rigging,
     ATELIERSL_PT_export,
 )

@@ -15,7 +15,20 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from atelier_sl.kit_importer import import_and_normalize_kit
-from atelier_sl.pose_tools import detect_current_pose, measure_arm_drop_degrees, switch_rig_pose
+from atelier_sl.pose_tools import (
+    ACTIVE_TEST_POSE_PROP,
+    TEST_POSE_DEFS,
+    apply_test_pose,
+    detect_current_pose,
+    measure_arm_drop_degrees,
+    switch_rig_pose,
+)
+from atelier_sl.rigging_tools import (
+    auto_refine_weights_for_poses,
+    bind_and_transfer_weights,
+    has_auto_refine_snapshot,
+    undo_auto_refine_weights,
+)
 from atelier_sl.sl_dae_exporter import COLLADA_NS, export_sl_dae
 from atelier_sl.sl_skeleton import matrix_from_col_major
 
@@ -148,10 +161,100 @@ def test_a_to_t_and_back_legacy(tmpdir: str):
     )
 
 
+def test_non_destructive_qa_poses():
+    reset_scene()
+    arm_obj, _ = import_and_normalize_kit(
+        os.path.join(TOOLS_DIR, "[MESHBODY] Legacy (f) All Archetypes 2.5.3 (Standalone) Blender 4.5.blend")
+    )
+    orig_bind_sh = list(arm_obj.data.bones["mShoulderLeft"]["bind_mat"])
+    orig_rest_sh = list(arm_obj.data.bones["mShoulderLeft"]["rest_mat"])
+    orig_head = arm_obj.data.bones["mWristLeft"].head_local.copy()
+
+    # Every preset must apply cleanly without modifying rest bones or bind/rest matrices
+    for pose_id, _lbl, _desc in TEST_POSE_DEFS:
+        count = apply_test_pose(arm_obj, pose_id)
+        assert arm_obj.get(ACTIVE_TEST_POSE_PROP) == pose_id
+        assert list(arm_obj.data.bones["mShoulderLeft"]["bind_mat"]) == orig_bind_sh
+        assert list(arm_obj.data.bones["mShoulderLeft"]["rest_mat"]) == orig_rest_sh
+        assert (arm_obj.data.bones["mWristLeft"].head_local - orig_head).length < 1e-6
+        if pose_id != "A_POSE":
+            assert count > 0, f"Expected pose {pose_id} to rotate bones on A-Pose rig"
+
+    # Reset back to REST must zero all pose bone rotations
+    apply_test_pose(arm_obj, "REST")
+    assert arm_obj.get(ACTIVE_TEST_POSE_PROP) == "REST"
+    for pb in arm_obj.pose.bones:
+        diff = sum(abs(pb.matrix_basis[r][c] - (1.0 if r == c else 0.0)) for r in range(4) for c in range(4))
+        assert diff < 1e-5, f"Pose bone {pb.name} not reset cleanly"
+
+    print(f"[PASS] All {len(TEST_POSE_DEFS)} non-destructive QA test poses + REST verified on Legacy rig")
+
+    # Test pose-driven auto-weight refinement on a loose skirt cylinder hanging between the legs
+    import bmesh
+    skirt_me = bpy.data.meshes.new("Test_Flowing_Skirt")
+    bm = bmesh.new()
+    rings = 10
+    segs = 24
+    ring_verts = []
+    for r in range(rings):
+        t = r / (rings - 1)
+        z = 0.95 - t * 0.65
+        rad = 0.16 + t * 0.10
+        row = []
+        for s in range(segs):
+            ang = (s / segs) * 2.0 * math.pi
+            row.append(bm.verts.new((rad * math.cos(ang), rad * math.sin(ang), z)))
+        ring_verts.append(row)
+    for r in range(rings - 1):
+        for s in range(segs):
+            sn = (s + 1) % segs
+            bm.faces.new((ring_verts[r][s], ring_verts[r][sn], ring_verts[r+1][sn], ring_verts[r+1][s]))
+    bm.to_mesh(skirt_me)
+    bm.free()
+    skirt = bpy.data.objects.new("Test_Flowing_Skirt", skirt_me)
+    bpy.context.scene.collection.objects.link(skirt)
+
+    body = bpy.data.objects["1. Legacy (f) Bare Foot"]
+    bind_and_transfer_weights(skirt, body, arm_obj, smooth_iterations=0)
+
+    # Verify body-aware auto-refine drops peak strain substantially while keeping SL max-4 & 0 unweighted
+    idx_to_name = {vg.index: vg.name for vg in skirt.vertex_groups}
+    before_sample = {
+        idx_to_name[g.group]: round(g.weight, 5)
+        for g in skirt.data.vertices[len(skirt.data.vertices) // 2].groups
+    }
+    apply_test_pose(arm_obj, "WALK")
+    rrep = auto_refine_weights_for_poses(skirt, arm_obj, source_body_obj=body, rounds=8)
+    assert rrep.unweighted_vertices == 0
+    assert rrep.peak_strain_after < rrep.peak_strain_before, (
+        f"Expected peak strain to decrease: {rrep.peak_strain_before:.3f} -> {rrep.peak_strain_after:.3f}"
+    )
+    assert arm_obj.get(ACTIVE_TEST_POSE_PROP) == "WALK", "Auto-refine must preserve active viewport pose"
+    assert has_auto_refine_snapshot(skirt), "Expected undo snapshot to exist after auto-refine"
+
+    # Switch poses (simulating user inspection!) and confirm Undo Auto-Refine still restores exact weights
+    apply_test_pose(arm_obj, "SIT")
+    n_g, n_v = undo_auto_refine_weights(skirt)
+    assert not has_auto_refine_snapshot(skirt), "Snapshot should clear after undo"
+    idx_to_name_after = {vg.index: vg.name for vg in skirt.vertex_groups}
+    after_undo_sample = {
+        idx_to_name_after[g.group]: round(g.weight, 5)
+        for g in skirt.data.vertices[len(skirt.data.vertices) // 2].groups
+    }
+    assert after_undo_sample == before_sample, f"Undo did not restore exact weights: {before_sample} vs {after_undo_sample}"
+    print(
+        f"[PASS] Pose-driven auto-refine + Undo on loose skirt: "
+        f"peak {rrep.peak_strain_before*100:.0f}%->{rrep.peak_strain_after*100:.0f}%, "
+        f"p99 {rrep.p99_strain_before*100:.0f}%->{rrep.p99_strain_after*100:.0f}% "
+        f"({rrep.refined_vertices} verts refined, undo restored {n_g} groups/{n_v} verts)"
+    )
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmpdir:
         test_t_to_a_and_back_ebody(tmpdir)
         test_a_to_t_and_back_legacy(tmpdir)
+    test_non_destructive_qa_poses()
     print("\nALL POSE SWITCHING & DAE MATH TESTS PASSED!")
 
 

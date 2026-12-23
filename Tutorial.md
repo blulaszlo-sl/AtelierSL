@@ -103,10 +103,11 @@ Before rigging any garment imported from a cloth simulator, run through this qui
    - Confirm `Auto-body:` shows your target SL body (or pick it in the **Body** selector).
    - Keep **Smooth Passes** at `2` (adjust `0–4` depending on mesh density).
    - Click **Bind & Transfer Weights**.
-4. **Test movement in Pose Mode:**
-   - Select the `_SL_Rig` armature, switch to **Pose Mode** (`Ctrl + Tab`), and rotate `mShoulderLeft`, `mShoulderRight`, `mChest`, or `mHipLeft` to inspect deformation.
-   - Use **Smooth Weights** / **Clean & Limit (Max 4)** or Weight Paint touch-ups as needed, then click **Reset Test Pose** and return to **Object Mode**.
-5. Open **3. Pre-Flight, LODs & Export**:
+4. **Test movement & refine/paint weights (`3. Weight Paint & Test Poses`):**
+   - Click any non-destructive preset in **Test Poses** (**A-Pose**, **T-Pose**, **Arms Down**, **Arms Raised**, **Leg Spread**, **Walk Stride**, **Sit**, **Torso Twist**) to inspect garment deformation.
+   - *(Optional)* Click **Auto-Refine Weights for Poses** (`All QA Poses` or `Current Pose`) to automatically smooth high-strain folds across flowing skirts, inner thighs, and underarms while keeping rigid areas crisp and SL's max-4 bone limit intact.
+   - Use the **Object / Pose / Weight** mode shortcut buttons to jump cleanly between posing the rig and fine-tuning weights by hand (in Weight mode, pick bones in **Object Data → Vertex Groups**), then click **Reset to Rest Pose**.
+5. Open **4. Pre-Flight, LODs & Export**:
    - Select your garment and click **Check SL Readiness** — resolve any reported errors or warnings.
    - *(Optional)* Click **Generate LODs** to build matching `MED`, `LOW`, and `LOWEST` meshes.
    - Click **Export Second Life (.dae)** with **Rotate to SL +X Forward** and **Export Rigged / Fitted Mesh** checked.

@@ -113,13 +113,13 @@ AtelierSL/
 │   ├── __init__.py               # Extension register/unregister
 │   ├── sl_skeleton.py            # Canonical SL Bento + Collision Volume hierarchy & default scales
 │   ├── kit_importer.py           # Universal vendor .blend normalizer
-│   ├── pose_tools.py             # Lossless A-Pose <-> T-Pose switcher with SL bind_mat updates
+│   ├── pose_tools.py             # Lossless A/T rest switcher + 8 non-destructive QA test poses
 │   ├── rig_display.py            # Bone display styles (Stick/Octahedral/Wire) & SL Bone Collections
 │   ├── body_library.py           # Local Normalized Body Library + direct Ruth2/Roth2 ZIP importer
-│   ├── rigging_tools.py          # Bind to SL rig, smart weight transfer, smoothing & 4-bone hygiene
+│   ├── rigging_tools.py          # Bind to SL rig, weight transfer, pose-driven auto-refine & 4-bone hygiene
 │   ├── sl_prep.py                # Pre-flight validator (8 mats, 4 weights, UVs, LOD parity) & LOD/Phys
 │   ├── sl_dae_exporter.py        # Pure-Python SL Collada 1.4.1 exporter (rigged + unrigged)
-│   └── ui.py                     # Unified 3-section N-panel UI (+ Rig Display sub-panel) & 17 operators
+│   └── ui.py                     # Unified 4-section N-panel UI (+ Rig Display sub-panel) & 20 operators
 ├── resources/                    # Bundled test garment (short-t-shirt-larax-retopo.Legacy.obj)
 └── tests/                        # Headless Blender 5.3.1 automated verification suite
     ├── test_kit_importer.py      # Normalization tests across all vendor kits
@@ -146,6 +146,7 @@ AtelierSL/
 - **Milestone 3 (Complete — Ready for User Hands-On Testing):**
   - `body_library.py`: Local Normalized Body Library (compressed `.blend` + `.json` save/list/spawn/delete) + direct `Ruth2-master.zip` / `Roth2-master.zip` starter importer.
   - `rig_display.py`: Blender 5 native Bone Collections & color-coded SL bone visibility grid (`Torso`, `Arms`, `Legs`, `Collision Vol`, `Hands`, `Face`, `Wings/Tail`), display styles (`Octahedral`/`Stick`/`Wire`), flags (`X-Ray`/`Names`/`Axes`), and presets (`Clothing`/`SL Base`/`Volume`/`All`).
+  - `pose_tools.py`, `rigging_tools.py` & `ui.py`: Dedicated **3. Weight Paint & Test Poses** panel with 1-click **Object / Pose / Weight** mode shortcuts (auto-targeting the SL rig or remembered garment mesh, plus inline Object Data → Vertex Groups instruction), 8 non-destructive Pose Mode QA presets (`A-Pose`, `T-Pose`, `Arms Down`, `Arms Raised`, `Leg Spread`, `Walk Stride`, `Sit`, `Torso Twist`) + `Reset to Rest Pose`, and optional **Auto-Refine Weights for Poses** (LBS pose-strain feedback smoothing targeting jagged skirt/underarm folds while preserving low-strain areas and SL's max-4 bone limit).
 - **Milestone 4 (Next — Packaging, Documentation, Licensing & Multi-Body Release):**
   - End-to-end user testing of Milestone 3 (Body Library, Rig Display, cloth-sim garment import → rig → SL/Aditi upload) across Legacy, Maitreya LaraX, eBODY, EVE, and Ruth2/Roth2, resolving any edge cases.
   - Expand [Tutorial.md](Tutorial.md) with verified walkthroughs for Marvelous Designer, Fashion Craft, and AC9 Cloth Sim (see [TODO.md](TODO.md)).
@@ -154,5 +155,4 @@ AtelierSL/
 
 ### Version 2.0 — Appearance Sliders & Multi-Body Refitting
 - Live SL **Appearance Slider** simulation driven directly by Linden Lab's public `avatar_lad.xml` bone/collision-volume transforms.
-- **Leg-spread / stance pose toggle** (abducting `mHipLeft` / `mHipRight` cleanly) to simplify weight-painting inner thighs, trousers, and crotch seams, plus a general QA test-pose library (stand, walk, sit, arms-raised, dance).
 - Cross-body refitting helpers (adapt a garment fitted for Body A onto Body B).

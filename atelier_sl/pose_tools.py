@@ -37,8 +37,44 @@ POSE_DROP_ANGLES = {
     "A_POSE": 45.0,
 }
 
+# Ordered non-destructive Pose Mode test poses: (id, ui_label, tooltip)
+TEST_POSE_DEFS: tuple[tuple[str, str, str], ...] = (
+    ("A_POSE", "A-Pose", "Non-destructive Pose Mode A-Pose (45° arms)"),
+    ("T_POSE", "T-Pose", "Non-destructive Pose Mode T-Pose (0° horizontal arms)"),
+    ("ARMS_DOWN", "Arms Down", "Relaxed standing arms down (~72°) to check sleeve drape"),
+    ("ARMS_UP", "Arms Raised", "Arms raised overhead to inspect underarms and shoulder weights"),
+    ("LEG_SPREAD", "Leg Spread", "Abduct legs (±22°) for inner-thigh, trouser, and skirt weight painting"),
+    ("WALK", "Walk Stride", "Mid-stride walk pose to inspect flowing skirts and arm swing"),
+    ("SIT", "Sit", "Seated pose (85° hips & knees) to check skirt, dress, and pant bending"),
+    ("TORSO_TWIST", "Torso Twist", "Upper torso twist and slight bend to check waist and zipper weights"),
+)
+
+# Hierarchical order so parent bones are posed before children
+_POSE_BONE_ORDER = (
+    "mPelvis",
+    "mTorso",
+    "mChest",
+    "mNeck",
+    "mHead",
+    "mCollarLeft",
+    "mShoulderLeft",
+    "mElbowLeft",
+    "mWristLeft",
+    "mCollarRight",
+    "mShoulderRight",
+    "mElbowRight",
+    "mWristRight",
+    "mHipLeft",
+    "mKneeLeft",
+    "mAnkleLeft",
+    "mHipRight",
+    "mKneeRight",
+    "mAnkleRight",
+)
+
 ORIG_CO_ATTR = "atelier_orig_co"
 ORIG_RIG_PROP = "atelier_orig_rig_state"
+ACTIVE_TEST_POSE_PROP = "atelier_active_test_pose"
 
 
 @dataclass
@@ -355,3 +391,172 @@ def switch_rig_pose(
         updated_meshes=len(meshes),
         updated_bones=updated_bones_count,
     )
+
+
+def _apply_workspace_bone_rotation(
+    arm_obj: bpy.types.Object,
+    bone_name: str,
+    rot_xyz_deg: tuple[float, float, float],
+    context: bpy.types.Context,
+) -> bool:
+    """Rotate a single PoseBone around its current posed head in armature workspace axes.
+
+    Using armature workspace axes (-Y forward, +X left, +Z up) makes every QA
+    pose behave identically across all vendor kits regardless of bone roll.
+    """
+    if arm_obj.pose is None:
+        return False
+    pb = arm_obj.pose.bones.get(bone_name)
+    if pb is None:
+        return False
+
+    rx, ry, rz = (math.radians(a) for a in rot_xyz_deg)
+    if abs(rx) < 1e-6 and abs(ry) < 1e-6 and abs(rz) < 1e-6:
+        return False
+
+    context.view_layer.update()
+    pivot = pb.head.copy()
+    rot_mat = (
+        Matrix.Rotation(rz, 4, 'Z')
+        @ Matrix.Rotation(ry, 4, 'Y')
+        @ Matrix.Rotation(rx, 4, 'X')
+    )
+    delta_ws = Matrix.Translation(pivot) @ rot_mat @ Matrix.Translation(-pivot)
+    pb.matrix = delta_ws @ pb.matrix
+    return True
+
+
+def apply_test_pose(
+    arm_obj: bpy.types.Object,
+    pose_id: str,
+    context: bpy.types.Context | None = None,
+) -> int:
+    """Apply a non-destructive Pose Mode test pose for weight painting & QA.
+
+    Never alters rest bones, bind_mat, or mesh vertices. Automatically accounts
+    for whether the rig's rest pose is A-Pose (45°) or T-Pose (0°) so every
+    preset produces the same visual silhouette on every body kit.
+
+    Args:
+        arm_obj: Normalized AtelierSL armature.
+        pose_id: One of 'REST' or an id from TEST_POSE_DEFS.
+        context: Blender context (defaults to bpy.context).
+
+    Returns:
+        Number of pose bones rotated.
+    """
+    if context is None:
+        context = bpy.context
+    if arm_obj is None or arm_obj.type != 'ARMATURE' or arm_obj.pose is None:
+        raise ValueError("Target object must be an ARMATURE.")
+
+    valid_ids = {"REST"} | {pid for pid, _, _ in TEST_POSE_DEFS}
+    if pose_id not in valid_ids:
+        raise ValueError(f"Unknown test pose '{pose_id}'.")
+
+    # Always reset all pose bones cleanly first so poses never stack
+    for pb in arm_obj.pose.bones:
+        pb.matrix_basis = Matrix.Identity(4)
+
+    if pose_id == "REST":
+        arm_obj[ACTIVE_TEST_POSE_PROP] = "REST"
+        context.view_layer.update()
+        return 0
+
+    # Compensate shoulder drop delta relative to the rig's current rest arm angle
+    rest_drop = measure_arm_drop_degrees(arm_obj)
+
+    def _shoulder_drop_rot(target_drop_deg: float, fwd_deg: float = 0.0) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+        """Return (left_xyz, right_xyz) workspace rotations for target arm drop & forward swing."""
+        d = target_drop_deg - rest_drop
+        # Left (+X): +Y drops arm down, -Z swings arm forward (-Y)
+        # Right (-X): -Y drops arm down, +Z swings arm forward (-Y)
+        return (0.0, d, -fwd_deg), (0.0, -d, fwd_deg)
+
+    bone_rots: dict[str, tuple[float, float, float]] = {}
+
+    if pose_id == "A_POSE":
+        l_sh, r_sh = _shoulder_drop_rot(45.0)
+        bone_rots["mShoulderLeft"] = l_sh
+        bone_rots["mShoulderRight"] = r_sh
+
+    elif pose_id == "T_POSE":
+        l_sh, r_sh = _shoulder_drop_rot(0.0)
+        bone_rots["mShoulderLeft"] = l_sh
+        bone_rots["mShoulderRight"] = r_sh
+
+    elif pose_id == "ARMS_DOWN":
+        l_sh, r_sh = _shoulder_drop_rot(72.0, fwd_deg=4.0)
+        bone_rots["mShoulderLeft"] = l_sh
+        bone_rots["mShoulderRight"] = r_sh
+        # Gentle natural elbow bend forward
+        bone_rots["mElbowLeft"] = (-12.0, 0.0, -10.0)
+        bone_rots["mElbowRight"] = (-12.0, 0.0, 10.0)
+
+    elif pose_id == "ARMS_UP":
+        bone_rots["mCollarLeft"] = (0.0, -12.0, 0.0)
+        bone_rots["mCollarRight"] = (0.0, 12.0, 0.0)
+        l_sh, r_sh = _shoulder_drop_rot(-38.0, fwd_deg=8.0)
+        bone_rots["mShoulderLeft"] = l_sh
+        bone_rots["mShoulderRight"] = r_sh
+        bone_rots["mElbowLeft"] = (0.0, -10.0, -12.0)
+        bone_rots["mElbowRight"] = (0.0, 10.0, 12.0)
+
+    elif pose_id == "LEG_SPREAD":
+        # Open stance for inner-thigh, trouser, and skirt weight painting
+        # Left leg (-Z): -Y abducts outward (+X); Right leg (-Z): +Y abducts outward (-X)
+        l_sh, r_sh = _shoulder_drop_rot(35.0)
+        bone_rots["mShoulderLeft"] = l_sh
+        bone_rots["mShoulderRight"] = r_sh
+        bone_rots["mHipLeft"] = (0.0, -22.0, 0.0)
+        bone_rots["mHipRight"] = (0.0, 22.0, 0.0)
+
+    elif pose_id == "WALK":
+        # Mid-stride walk: left leg forward (-X rot), right leg back (+X rot), opposite arm swing
+        bone_rots["mTorso"] = (3.0, 0.0, -6.0)
+        bone_rots["mChest"] = (2.0, 0.0, -8.0)
+        l_sh, _ = _shoulder_drop_rot(64.0, fwd_deg=-18.0)
+        _, r_sh = _shoulder_drop_rot(60.0, fwd_deg=24.0)
+        bone_rots["mShoulderLeft"] = l_sh
+        bone_rots["mShoulderRight"] = r_sh
+        bone_rots["mElbowLeft"] = (-15.0, 0.0, -10.0)
+        bone_rots["mElbowRight"] = (-28.0, 0.0, 12.0)
+        bone_rots["mHipLeft"] = (-28.0, -3.0, 0.0)
+        bone_rots["mKneeLeft"] = (16.0, 0.0, 0.0)
+        bone_rots["mHipRight"] = (20.0, 3.0, 0.0)
+        bone_rots["mKneeRight"] = (24.0, 0.0, 0.0)
+
+    elif pose_id == "SIT":
+        # Classic seated posture: thighs ~85° forward, knees ~85° bent, torso upright
+        bone_rots["mTorso"] = (4.0, 0.0, 0.0)
+        l_sh, r_sh = _shoulder_drop_rot(66.0, fwd_deg=18.0)
+        bone_rots["mShoulderLeft"] = l_sh
+        bone_rots["mShoulderRight"] = r_sh
+        bone_rots["mElbowLeft"] = (-42.0, 0.0, -18.0)
+        bone_rots["mElbowRight"] = (-42.0, 0.0, 18.0)
+        bone_rots["mHipLeft"] = (-85.0, -5.0, 0.0)
+        bone_rots["mKneeLeft"] = (85.0, 0.0, 0.0)
+        bone_rots["mHipRight"] = (-85.0, 5.0, 0.0)
+        bone_rots["mKneeRight"] = (85.0, 0.0, 0.0)
+
+    elif pose_id == "TORSO_TWIST":
+        # Upper-body twist + subtle side lean to test waist seams, gathers, and back zippers
+        bone_rots["mTorso"] = (5.0, 8.0, 14.0)
+        bone_rots["mChest"] = (4.0, 6.0, 16.0)
+        l_sh, r_sh = _shoulder_drop_rot(52.0, fwd_deg=8.0)
+        bone_rots["mShoulderLeft"] = l_sh
+        bone_rots["mShoulderRight"] = r_sh
+        bone_rots["mElbowLeft"] = (-18.0, 0.0, -14.0)
+        bone_rots["mElbowRight"] = (-18.0, 0.0, 14.0)
+        bone_rots["mHipLeft"] = (-8.0, -5.0, 0.0)
+        bone_rots["mHipRight"] = (6.0, 5.0, 0.0)
+
+    rotated = 0
+    for bname in _POSE_BONE_ORDER:
+        if bname in bone_rots:
+            if _apply_workspace_bone_rotation(arm_obj, bname, bone_rots[bname], context):
+                rotated += 1
+
+    arm_obj[ACTIVE_TEST_POSE_PROP] = pose_id
+    context.view_layer.update()
+    return rotated

@@ -18,7 +18,13 @@ from .body_library import (
     spawn_kit_from_library,
 )
 from .kit_importer import import_and_normalize_kit
-from .pose_tools import detect_current_pose, switch_rig_pose
+from .pose_tools import (
+    ACTIVE_TEST_POSE_PROP,
+    TEST_POSE_DEFS,
+    apply_test_pose,
+    detect_current_pose,
+    switch_rig_pose,
+)
 from .rig_display import (
     BONE_GROUP_DEFS,
     apply_visibility_preset,
@@ -28,10 +34,13 @@ from .rig_display import (
     toggle_bone_group_visibility,
 )
 from .rigging_tools import (
+    auto_refine_weights_for_poses,
     bind_and_transfer_weights,
     clean_and_limit_weights,
+    has_auto_refine_snapshot,
     reset_rig_pose_transforms,
     smooth_weights,
+    undo_auto_refine_weights,
 )
 from .sl_dae_exporter import export_sl_dae
 from .sl_prep import generate_lods, generate_physics_hull, validate_meshes_for_sl
@@ -99,6 +108,42 @@ def _resolve_source_body(context: bpy.types.Context, rig: bpy.types.Object | Non
     return candidates[0]
 
 
+def _resolve_weight_mesh(context: bpy.types.Context, rig: bpy.types.Object | None) -> bpy.types.Object | None:
+    """Resolve the garment/mesh to enter Weight Paint mode on."""
+    active = context.active_object
+    if active is not None and active.type == 'MESH':
+        return active
+
+    # Fallback 1: last mesh used for weight painting in this scene
+    saved_name = context.scene.get("atelier_weight_target")
+    if saved_name:
+        saved = context.scene.objects.get(saved_name)
+        if saved is not None and saved.type == 'MESH' and saved.visible_get():
+            return saved
+
+    # Fallback 2: a selected mesh
+    for o in context.selected_objects:
+        if o.type == 'MESH' and o.visible_get():
+            return o
+
+    # Fallback 3: a visible mesh bound to rig that isn't the detected source body
+    if rig is not None:
+        source_body = _resolve_source_body(context, rig)
+        bound = [
+            o for o in context.scene.objects
+            if o.type == 'MESH'
+            and o.visible_get()
+            and o != source_body
+            and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)
+        ]
+        if bound:
+            return bound[0]
+        if source_body is not None and source_body.visible_get():
+            return source_body
+
+    return None
+
+
 def _poll_source_body(self, obj: bpy.types.Object) -> bool:
     return obj is not None and obj.type == 'MESH' and len(obj.vertex_groups) > 0
 
@@ -128,6 +173,22 @@ class AtelierSLSceneProps(bpy.types.PropertyGroup):
         default=0.5,
         min=0.05,
         max=1.0,
+    )
+    refine_pose_scope: EnumProperty(
+        name="Refine Scope",
+        description="Which poses to evaluate when automatically smoothing strained garment weights",
+        items=[
+            ('ALL_QA', "All QA Poses", "Evaluate Walk, Sit, Leg Spread, Arms Raised/Down, and Torso Twist together"),
+            ('ACTIVE', "Current Pose", "Refine specifically for the pose currently on the rig"),
+        ],
+        default='ALL_QA',
+    )
+    refine_rounds: IntProperty(
+        name="Passes",
+        description="Number of pose-strain feedback smoothing rounds (higher = softer skirt/fold transitions)",
+        default=10,
+        min=2,
+        max=24,
     )
 
 
@@ -312,7 +373,7 @@ class ATELIERSL_OT_switch_pose(bpy.types.Operator):
 class ATELIERSL_OT_reset_pose(bpy.types.Operator):
     """Clear all Pose Mode bone rotations and locations back to Rest Pose"""
     bl_idname = "ateliersl.reset_pose"
-    bl_label = "Reset Test Pose"
+    bl_label = "Reset to Rest Pose"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
@@ -321,8 +382,99 @@ class ATELIERSL_OT_reset_pose(bpy.types.Operator):
             self.report({'ERROR'}, "No AtelierSL rig found in scene.")
             return {'CANCELLED'}
         count = reset_rig_pose_transforms(rig)
+        rig[ACTIVE_TEST_POSE_PROP] = "REST"
+        context.view_layer.update()
         self.report({'INFO'}, f"Reset {count} pose bones on '{rig.name}' back to Rest Pose.")
         return {'FINISHED'}
+
+
+class ATELIERSL_OT_apply_test_pose(bpy.types.Operator):
+    """Apply a non-destructive Pose Mode test pose for weight painting and deformation checks"""
+    bl_idname = "ateliersl.apply_test_pose"
+    bl_label = "Apply Test Pose"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    pose_id: StringProperty(name="Pose ID", default="A_POSE")
+
+    def execute(self, context):
+        rig = _resolve_active_rig(context)
+        if rig is None:
+            self.report({'ERROR'}, "No AtelierSL rig found in scene.")
+            return {'CANCELLED'}
+        try:
+            rotated = apply_test_pose(rig, self.pose_id, context=context)
+        except Exception as exc:
+            self.report({'ERROR'}, f"Could not apply test pose: {exc}")
+            return {'CANCELLED'}
+
+        label = dict((pid, lbl) for pid, lbl, _ in TEST_POSE_DEFS).get(self.pose_id, self.pose_id)
+        self.report({'INFO'}, f"Applied test pose '{label}' ({rotated} bones posed, rest pose unchanged).")
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_set_mode(bpy.types.Operator):
+    """Switch cleanly between Object Mode, Pose Mode (active SL rig), and Weight Paint Mode (garment)"""
+    bl_idname = "ateliersl.set_mode"
+    bl_label = "Switch Interaction Mode"
+    bl_options = {'REGISTER'}
+
+    target_mode: EnumProperty(
+        name="Mode",
+        items=[
+            ('OBJECT', "Object", "Switch to Object Mode"),
+            ('POSE', "Pose", "Select the active AtelierSL rig and switch to Pose Mode"),
+            ('WEIGHT_PAINT', "Weight", "Select the garment mesh and switch to Weight Paint Mode"),
+        ],
+        default='OBJECT',
+    )
+
+    def execute(self, context):
+        rig = _resolve_active_rig(context)
+        active = context.active_object
+
+        # Remember active mesh before switching away so Weight button returns right to it
+        if active is not None and active.type == 'MESH':
+            context.scene["atelier_weight_target"] = active.name
+
+        if self.target_mode == 'OBJECT':
+            if context.mode != 'OBJECT':
+                bpy.ops.object.mode_set(mode='OBJECT')
+            return {'FINISHED'}
+
+        if self.target_mode == 'POSE':
+            if rig is None:
+                self.report({'ERROR'}, "No AtelierSL rig found in scene.")
+                return {'CANCELLED'}
+            if context.mode != 'OBJECT':
+                bpy.ops.object.mode_set(mode='OBJECT')
+            for o in list(context.selected_objects):
+                o.select_set(False)
+            if rig.hide_viewport:
+                rig.hide_viewport = False
+            rig.select_set(True)
+            context.view_layer.objects.active = rig
+            bpy.ops.object.mode_set(mode='POSE')
+            return {'FINISHED'}
+
+        if self.target_mode == 'WEIGHT_PAINT':
+            mesh_obj = _resolve_weight_mesh(context, rig)
+            if mesh_obj is None:
+                self.report({'ERROR'}, "Select a mesh object first to enter Weight Paint Mode.")
+                return {'CANCELLED'}
+            context.scene["atelier_weight_target"] = mesh_obj.name
+            if context.mode != 'OBJECT':
+                bpy.ops.object.mode_set(mode='OBJECT')
+            for o in list(context.selected_objects):
+                o.select_set(False)
+            # Also select the rig when present so Ctrl+Click bone selection works in Weight Paint
+            if rig is not None and rig.visible_get():
+                rig.select_set(True)
+            mesh_obj.select_set(True)
+            context.view_layer.objects.active = mesh_obj
+            bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
+            return {'FINISHED'}
+
+        return {'CANCELLED'}
 
 
 class ATELIERSL_OT_set_bone_style(bpy.types.Operator):
@@ -504,6 +656,90 @@ class ATELIERSL_OT_clean_weights(bpy.types.Operator):
                 f"Cleaned '{obj.name}': {rep.active_groups} SL groups "
                 f"(pruned {rep.pruned_groups}, clamped {rep.clamped_vertices} verts).",
             )
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_auto_refine_weights(bpy.types.Operator):
+    """Automatically smooth jagged weight folds detected across test poses (optional, undoable)"""
+    bl_idname = "ateliersl.auto_refine_weights"
+    bl_label = "Auto-Refine Weights for Poses"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        rig = _resolve_active_rig(context)
+        if rig is None:
+            self.report({'ERROR'}, "No AtelierSL rig found in scene.")
+            return {'CANCELLED'}
+
+        mesh_obj = _resolve_weight_mesh(context, rig)
+        if mesh_obj is None:
+            self.report({'ERROR'}, "Select your rigged garment mesh first.")
+            return {'CANCELLED'}
+
+        props = context.scene.atelier_sl
+        pose_ids = ["CURRENT"] if props.refine_pose_scope == 'ACTIVE' else None
+
+        if pose_ids == ["CURRENT"] and rig.get(ACTIVE_TEST_POSE_PROP, "REST") == "REST":
+            # Check if any bone was manually rotated in Pose Mode
+            has_manual_pose = any(
+                any(abs(pb.matrix_basis[r][c] - (1.0 if r == c else 0.0)) > 1e-4 for r in range(4) for c in range(4))
+                for pb in rig.pose.bones
+            )
+            if not has_manual_pose:
+                self.report({'WARNING'}, "Rig is in Rest Pose — apply a test pose first, or switch scope to 'All QA Poses'.")
+                return {'CANCELLED'}
+
+        source_body = _resolve_source_body(context, rig)
+        if source_body == mesh_obj:
+            source_body = None
+
+        try:
+            rep = auto_refine_weights_for_poses(
+                obj=mesh_obj,
+                arm_obj=rig,
+                source_body_obj=source_body,
+                pose_ids=pose_ids,
+                rounds=props.refine_rounds,
+                context=context,
+            )
+        except Exception as exc:
+            self.report({'ERROR'}, f"Auto-refine failed: {exc}")
+            return {'CANCELLED'}
+
+        self.report(
+            {'INFO'},
+            f"Auto-refined '{rep.mesh_name}' ({len(rep.poses_evaluated)} pose(s), {rep.refined_vertices} verts): "
+            f"peak strain {rep.peak_strain_before*100:.0f}% -> {rep.peak_strain_after*100:.0f}%, "
+            f"p99 {rep.p99_strain_before*100:.0f}% -> {rep.p99_strain_after*100:.0f}% (max 4 weights/vert).",
+        )
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_undo_auto_refine(bpy.types.Operator):
+    """Restore the garment's exact weights from before the last Auto-Refine (even after switching poses)"""
+    bl_idname = "ateliersl.undo_auto_refine"
+    bl_label = "Undo Auto-Refine"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        rig = _resolve_active_rig(context)
+        mesh_obj = _resolve_weight_mesh(context, rig)
+        if mesh_obj is None:
+            self.report({'ERROR'}, "No target garment mesh found.")
+            return {'CANCELLED'}
+        if not has_auto_refine_snapshot(mesh_obj):
+            self.report({'WARNING'}, f"No Auto-Refine snapshot available to undo on '{mesh_obj.name}'.")
+            return {'CANCELLED'}
+        try:
+            n_groups, n_verts = undo_auto_refine_weights(mesh_obj, context=context)
+        except Exception as exc:
+            self.report({'ERROR'}, f"Undo Auto-Refine failed: {exc}")
+            return {'CANCELLED'}
+
+        self.report(
+            {'INFO'},
+            f"Restored pre-Auto-Refine weights on '{mesh_obj.name}' ({n_groups} groups, {n_verts} verts).",
+        )
         return {'FINISHED'}
 
 
@@ -824,12 +1060,106 @@ class ATELIERSL_PT_rigging(bpy.types.Panel):
         row.operator(ATELIERSL_OT_smooth_weights.bl_idname, icon='SMOOTHCURVE')
         row.operator(ATELIERSL_OT_clean_weights.bl_idname, icon='BRUSH_DATA')
 
-        if rig is not None:
-            layout.operator(ATELIERSL_OT_reset_pose.bl_idname, icon='LOOP_BACK')
+
+class ATELIERSL_PT_pose_weight(bpy.types.Panel):
+    bl_label = "3. Weight Paint & Test Poses"
+    bl_idname = "ATELIERSL_PT_pose_weight"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "AtelierSL"
+
+    def draw(self, context):
+        layout = self.layout
+        rig = _resolve_active_rig(context)
+        cur_mode = context.mode
+
+        # Quick Mode Shortcuts (Object / Pose / Weight Paint)
+        box = layout.box()
+        box.label(text="Mode Shortcuts", icon='MODIFIER')
+        row = box.row(align=True)
+
+        op_obj = row.operator(
+            ATELIERSL_OT_set_mode.bl_idname,
+            text="Object",
+            icon='OBJECT_DATAMODE',
+            depress=(cur_mode == 'OBJECT'),
+        )
+        op_obj.target_mode = 'OBJECT'
+
+        sub_pose = row.row(align=True)
+        sub_pose.enabled = (rig is not None)
+        op_pose = sub_pose.operator(
+            ATELIERSL_OT_set_mode.bl_idname,
+            text="Pose",
+            icon='POSE_HLT',
+            depress=(cur_mode == 'POSE'),
+        )
+        op_pose.target_mode = 'POSE'
+
+        sub_wp = row.row(align=True)
+        sub_wp.enabled = (_resolve_weight_mesh(context, rig) is not None)
+        op_wp = sub_wp.operator(
+            ATELIERSL_OT_set_mode.bl_idname,
+            text="Weight",
+            icon='WPAINT_HLT',
+            depress=(cur_mode == 'PAINT_WEIGHT'),
+        )
+        op_wp.target_mode = 'WEIGHT_PAINT'
+
+        # Instruction box for selecting bones via Object Data -> Vertex Groups
+        tip = box.box()
+        col = tip.column(align=True)
+        col.scale_y = 0.85
+        col.label(text="In Weight Mode, select bones in:", icon='INFO')
+        row_tip = col.row(align=True)
+        row_tip.label(text="Object Data", icon='MESH_DATA')
+        row_tip.label(text="Vertex Groups", icon='GROUP_VERTEX')
+        if cur_mode == 'PAINT_WEIGHT' and context.active_object is not None and context.active_object.type == 'MESH':
+            vg = context.active_object.vertex_groups.active
+            if vg is not None:
+                col.label(text=f"Active Group: {vg.name}", icon='BONE_DATA')
+
+        # Non-destructive Test Poses for Weight Painting & Deformation QA
+        box = layout.box()
+        box.label(text="Test Poses (Non-Destructive)", icon='ARMATURE_DATA')
+        if rig is None:
+            col = box.column(align=True)
+            col.scale_y = 0.85
+            col.label(text="Import or spawn a body rig first.", icon='INFO')
+            return
+
+        active_pose = rig.get(ACTIVE_TEST_POSE_PROP, "REST")
+        grid = box.grid_flow(row_major=True, columns=2, even_columns=True, even_rows=True, align=True)
+        for pose_id, label, _desc in TEST_POSE_DEFS:
+            op = grid.operator(
+                ATELIERSL_OT_apply_test_pose.bl_idname,
+                text=label,
+                depress=(active_pose == pose_id),
+            )
+            op.pose_id = pose_id
+
+        box.separator(factor=0.3)
+        box.operator(ATELIERSL_OT_reset_pose.bl_idname, icon='LOOP_BACK')
+
+        # Optional Pose-Driven Auto-Weight Refinement
+        props = context.scene.atelier_sl
+        target_mesh = _resolve_weight_mesh(context, rig)
+        box = layout.box()
+        box.label(text="Auto-Refine Weights (Optional)", icon='SHADERFX')
+        row = box.row(align=True)
+        row.prop(props, "refine_pose_scope", text="")
+        row.prop(props, "refine_rounds")
+        row = box.row(align=True)
+        sub_run = row.row(align=True)
+        sub_run.enabled = (target_mesh is not None and len(target_mesh.vertex_groups) > 0)
+        sub_run.operator(ATELIERSL_OT_auto_refine_weights.bl_idname, text="Auto-Refine Weights", icon='MOD_SMOOTH')
+        sub_undo = row.row(align=True)
+        sub_undo.enabled = has_auto_refine_snapshot(target_mesh)
+        sub_undo.operator(ATELIERSL_OT_undo_auto_refine.bl_idname, text="Undo", icon='LOOP_BACK')
 
 
 class ATELIERSL_PT_export(bpy.types.Panel):
-    bl_label = "3. Pre-Flight, LODs & Export"
+    bl_label = "4. Pre-Flight, LODs & Export"
     bl_idname = "ATELIERSL_PT_export"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -901,12 +1231,16 @@ _CLASSES = (
     ATELIERSL_OT_delete_library_kit,
     ATELIERSL_OT_switch_pose,
     ATELIERSL_OT_reset_pose,
+    ATELIERSL_OT_apply_test_pose,
+    ATELIERSL_OT_set_mode,
     ATELIERSL_OT_set_bone_style,
     ATELIERSL_OT_toggle_bone_group,
     ATELIERSL_OT_bone_preset,
     ATELIERSL_OT_bind_transfer,
     ATELIERSL_OT_smooth_weights,
     ATELIERSL_OT_clean_weights,
+    ATELIERSL_OT_auto_refine_weights,
+    ATELIERSL_OT_undo_auto_refine,
     ATELIERSL_OT_validate_sl,
     ATELIERSL_OT_generate_lods,
     ATELIERSL_OT_generate_physics,
@@ -914,6 +1248,7 @@ _CLASSES = (
     ATELIERSL_PT_main,
     ATELIERSL_PT_rig_display,
     ATELIERSL_PT_rigging,
+    ATELIERSL_PT_pose_weight,
     ATELIERSL_PT_export,
 )
 

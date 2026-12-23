@@ -15,6 +15,6 @@
 
 ## Version 2.0 Backlog
 - [ ] Live Second Life Appearance Slider preview driven by `avatar_lad.xml`.
-- [ ] Leg-spread / stance pose toggle (`mHipLeft` / `mHipRight` abduction) for inner-thigh & trouser weight painting.
-- [ ] QA test-pose library (stand, walk, sit, arms-raised, dance).
+- [x] Leg-spread / stance pose toggle (`mHipLeft` / `mHipRight` abduction) for inner-thigh & trouser weight painting.
+- [x] QA test-pose library (A-Pose, T-Pose, Arms Down, Arms Raised, Leg Spread, Walk Stride, Sit, Torso Twist) + Object/Pose/Weight mode shortcuts.
 - [ ] Cross-body garment refitting helpers (Body A → Body B).

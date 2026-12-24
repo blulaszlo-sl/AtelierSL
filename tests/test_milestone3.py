@@ -127,6 +127,9 @@ def test_extension_registration():
         "switch_pose",
         "reset_pose",
         "apply_test_pose",
+        "apply_shape_preset",
+        "reset_appearance_sliders",
+        "select_avatar_lad",
         "set_mode",
         "set_bone_style",
         "toggle_bone_group",
@@ -149,12 +152,12 @@ def test_extension_registration():
         assert op in registered_ops, f"Missing operator ateliersl.{op}"
     for removed_op in ("ac9_prepare_mannequin", "ac9_open_workspace", "ac9_ingest_garment"):
         assert removed_op not in registered_ops, f"Unexpected removed AC9 operator ateliersl.{removed_op}"
-    for panel in ("ATELIERSL_PT_main", "ATELIERSL_PT_rig_display", "ATELIERSL_PT_garment_import", "ATELIERSL_PT_garment_prep", "ATELIERSL_PT_rigging", "ATELIERSL_PT_pose_weight", "ATELIERSL_PT_export"):
+    for panel in ("ATELIERSL_PT_main", "ATELIERSL_PT_rig_display", "ATELIERSL_PT_garment_import", "ATELIERSL_PT_garment_prep", "ATELIERSL_PT_rigging", "ATELIERSL_PT_pose_weight", "ATELIERSL_PT_appearance_sliders", "ATELIERSL_PT_export"):
         assert hasattr(bpy.types, panel), f"Missing panel {panel}"
     assert not hasattr(bpy.types, "ATELIERSL_PT_ac9"), "Removed AC9 panel should not be registered"
     if not already:
         atelier_sl.unregister()
-    print(f"[PASS] All {len(expected_ops)} AtelierSL operators + 7 panels registered cleanly")
+    print(f"[PASS] All {len(expected_ops)} AtelierSL operators + 8 panels registered cleanly")
 
 
 def main():

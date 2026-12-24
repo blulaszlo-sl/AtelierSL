@@ -10,6 +10,13 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
+from .appearance_sliders import (
+    SHAPE_PRESETS,
+    SL_SLIDER_DEFS,
+    apply_appearance_sliders,
+    get_avatar_lad,
+    reset_appearance_sliders_on_rig,
+)
 from .body_library import (
     delete_library_kit,
     import_starter_zip,
@@ -346,6 +353,100 @@ class AtelierSLSceneProps(bpy.types.PropertyGroup):
     )
 
 
+_UPDATING_APPEARANCE_SLIDERS = False
+
+
+def _collect_slider_values(sliders_pg) -> dict[str, float]:
+    return {prop: float(getattr(sliders_pg, prop, default_ui)) for prop, _pid, _lbl, _cat, default_ui in SL_SLIDER_DEFS}
+
+
+def _apply_scene_sliders(context: bpy.types.Context, rig: bpy.types.Object | None = None) -> int:
+    sliders_pg = getattr(context.scene, "atelier_sl_sliders", None)
+    if sliders_pg is None:
+        return 0
+    target_rig = rig or _resolve_active_rig(context)
+    if target_rig is None:
+        return 0
+    vals = _collect_slider_values(sliders_pg)
+    affected = apply_appearance_sliders(target_rig, vals, custom_lad_path=sliders_pg.avatar_lad_path)
+    context.view_layer.update()
+    return affected
+
+
+def _reset_slider_props_to_default(sliders_pg) -> None:
+    global _UPDATING_APPEARANCE_SLIDERS
+    _UPDATING_APPEARANCE_SLIDERS = True
+    try:
+        for prop, _pid, _lbl, _cat, default_ui in SL_SLIDER_DEFS:
+            setattr(sliders_pg, prop, default_ui)
+    finally:
+        _UPDATING_APPEARANCE_SLIDERS = False
+
+
+def _on_appearance_slider_changed(self, context):
+    if _UPDATING_APPEARANCE_SLIDERS:
+        return
+    _apply_scene_sliders(context)
+
+
+def _slider_prop(name: str, default: float):
+    return FloatProperty(
+        name=name,
+        description=f"Second Life '{name}' Appearance Slider preview (0-100, non-destructive)",
+        default=default,
+        min=0.0,
+        max=100.0,
+        precision=0,
+        step=100,
+        update=_on_appearance_slider_changed,
+    )
+
+
+class AtelierSLAppearanceSliders(bpy.types.PropertyGroup):
+    avatar_lad_path: StringProperty(
+        name="avatar_lad.xml",
+        description="Optional custom path to Second Life / Firestorm avatar_lad.xml (leave blank to auto-detect)",
+        default="",
+        subtype='FILE_PATH',
+        update=_on_appearance_slider_changed,
+    )
+    slider_tab: EnumProperty(
+        name="Category",
+        items=[
+            ('BODY', "Body", "Height, Body Thickness, Body Fat, Head Size"),
+            ('TORSO', "Torso", "Breasts, Shoulders, Torso Length/Muscles, Belly, Love Handles, Arms, Neck"),
+            ('LEGS', "Legs", "Hip Width/Length, Butt Size, Saddle Bags, Leg Muscles/Length, Foot Size"),
+        ],
+        default='TORSO',
+    )
+    # Body
+    sl_height: _slider_prop("Height", 53.0)
+    sl_thickness: _slider_prop("Body Thickness", 32.0)
+    sl_body_fat: _slider_prop("Body Fat", 0.0)
+    sl_head_size: _slider_prop("Head Size", 50.0)
+    # Torso
+    sl_breast_size: _slider_prop("Breast Size", 50.0)
+    sl_breast_buoyancy: _slider_prop("Breast Buoyancy", 43.0)
+    sl_breast_cleavage: _slider_prop("Breast Cleavage", 19.0)
+    sl_torso_muscles: _slider_prop("Torso Muscles", 50.0)
+    sl_shoulders: _slider_prop("Shoulders", 41.0)
+    sl_torso_length: _slider_prop("Torso Length", 50.0)
+    sl_belly_size: _slider_prop("Belly Size", 0.0)
+    sl_love_handles: _slider_prop("Love Handles", 33.0)
+    sl_arm_length: _slider_prop("Arm Length", 80.0)
+    sl_hand_size: _slider_prop("Hand Size", 50.0)
+    sl_neck_thickness: _slider_prop("Neck Thickness", 42.0)
+    sl_neck_length: _slider_prop("Neck Length", 50.0)
+    # Legs
+    sl_hip_width: _slider_prop("Hip Width", 53.0)
+    sl_hip_length: _slider_prop("Hip Length", 50.0)
+    sl_butt_size: _slider_prop("Butt Size", 25.0)
+    sl_saddle_bags: _slider_prop("Saddle Bags", 14.0)
+    sl_leg_muscles: _slider_prop("Leg Muscles", 50.0)
+    sl_leg_length: _slider_prop("Leg Length", 50.0)
+    sl_foot_size: _slider_prop("Foot Size", 25.0)
+
+
 # ---------------------------------------------------------------------------
 # Section 1 Operators: Dev-Kit Normalization, Local Library & Pose Switching
 # ---------------------------------------------------------------------------
@@ -537,6 +638,9 @@ class ATELIERSL_OT_reset_pose(bpy.types.Operator):
             return {'CANCELLED'}
         count = reset_rig_pose_transforms(rig)
         rig[ACTIVE_TEST_POSE_PROP] = "REST"
+        sliders_pg = getattr(context.scene, "atelier_sl_sliders", None)
+        if sliders_pg is not None:
+            _reset_slider_props_to_default(sliders_pg)
         context.view_layer.update()
         self.report({'INFO'}, f"Reset {count} pose bones on '{rig.name}' back to Rest Pose.")
         return {'FINISHED'}
@@ -557,12 +661,85 @@ class ATELIERSL_OT_apply_test_pose(bpy.types.Operator):
             return {'CANCELLED'}
         try:
             rotated = apply_test_pose(rig, self.pose_id, context=context)
+            # Re-compose any active SL Appearance Sliders on top of the test pose
+            _apply_scene_sliders(context, rig)
         except Exception as exc:
             self.report({'ERROR'}, f"Could not apply test pose: {exc}")
             return {'CANCELLED'}
 
         label = dict((pid, lbl) for pid, lbl, _ in TEST_POSE_DEFS).get(self.pose_id, self.pose_id)
         self.report({'INFO'}, f"Applied test pose '{label}' ({rotated} bones posed, rest pose unchanged).")
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_apply_shape_preset(bpy.types.Operator):
+    """Apply a 1-click Second Life body shape preset to stress-test fitted mesh clothing"""
+    bl_idname = "ateliersl.apply_shape_preset"
+    bl_label = "Apply Shape Preset"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    preset_id: StringProperty(name="Preset ID", default="DEFAULT")
+
+    def execute(self, context):
+        global _UPDATING_APPEARANCE_SLIDERS
+        rig = _resolve_active_rig(context)
+        if rig is None:
+            self.report({'ERROR'}, "No AtelierSL rig found in scene.")
+            return {'CANCELLED'}
+        preset = SHAPE_PRESETS.get(self.preset_id)
+        if preset is None:
+            self.report({'ERROR'}, f"Unknown shape preset '{self.preset_id}'.")
+            return {'CANCELLED'}
+
+        label, overrides = preset
+        sliders_pg = context.scene.atelier_sl_sliders
+        _UPDATING_APPEARANCE_SLIDERS = True
+        try:
+            for prop, _pid, _lbl, _cat, default_ui in SL_SLIDER_DEFS:
+                setattr(sliders_pg, prop, overrides.get(prop, default_ui))
+        finally:
+            _UPDATING_APPEARANCE_SLIDERS = False
+
+        affected = _apply_scene_sliders(context, rig)
+        self.report({'INFO'}, f"Applied SL shape preset '{label}' ({affected} bones scaled/offset, non-destructive).")
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_reset_appearance_sliders(bpy.types.Operator):
+    """Reset all Second Life Appearance Sliders back to neutral defaults (keeps active Test Pose)"""
+    bl_idname = "ateliersl.reset_appearance_sliders"
+    bl_label = "Reset Sliders"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        rig = _resolve_active_rig(context)
+        sliders_pg = context.scene.atelier_sl_sliders
+        _reset_slider_props_to_default(sliders_pg)
+        if rig is not None:
+            reset_appearance_sliders_on_rig(rig)
+            context.view_layer.update()
+        self.report({'INFO'}, "Reset all SL Appearance Sliders to neutral rest defaults.")
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_select_avatar_lad(bpy.types.Operator, ImportHelper):
+    """Select a Second Life or Firestorm avatar_lad.xml file for live Appearance Slider definitions"""
+    bl_idname = "ateliersl.select_avatar_lad"
+    bl_label = "Load avatar_lad.xml"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    filename_ext = ".xml"
+    filter_glob: StringProperty(default="*.xml", options={'HIDDEN'})
+
+    def execute(self, context):
+        try:
+            lad = get_avatar_lad(self.filepath, force_reload=True)
+        except Exception as exc:
+            self.report({'ERROR'}, f"Failed to parse avatar_lad.xml: {exc}")
+            return {'CANCELLED'}
+        context.scene.atelier_sl_sliders.avatar_lad_path = self.filepath
+        _apply_scene_sliders(context)
+        self.report({'INFO'}, f"Loaded {lad.source_label} ({len(lad.params)} skeletal/volume params).")
         return {'FINISHED'}
 
 
@@ -1216,6 +1393,9 @@ class ATELIERSL_PT_main(bpy.types.Panel):
     bl_region_type = 'UI'
     bl_category = "AtelierSL"
 
+    def draw_header(self, context):
+        self.layout.label(text="", icon='STRIP_COLOR_05')
+
     def draw(self, context):
         layout = self.layout
         props = context.scene.atelier_sl
@@ -1341,6 +1521,9 @@ class ATELIERSL_PT_garment_import(bpy.types.Panel):
     bl_region_type = 'UI'
     bl_category = "AtelierSL"
 
+    def draw_header(self, context):
+        self.layout.label(text="", icon='STRIP_COLOR_04')
+
     def draw(self, context):
         layout = self.layout
         props = context.scene.atelier_sl
@@ -1389,6 +1572,9 @@ class ATELIERSL_PT_garment_prep(bpy.types.Panel):
     bl_category = "AtelierSL"
     bl_options = {'DEFAULT_CLOSED'}
 
+    def draw_header(self, context):
+        self.layout.label(text="", icon='STRIP_COLOR_03')
+
     def draw(self, context):
         layout = self.layout
         props = context.scene.atelier_sl
@@ -1425,6 +1611,9 @@ class ATELIERSL_PT_rigging(bpy.types.Panel):
     bl_region_type = 'UI'
     bl_category = "AtelierSL"
 
+    def draw_header(self, context):
+        self.layout.label(text="", icon='STRIP_COLOR_02')
+
     def draw(self, context):
         layout = self.layout
         props = context.scene.atelier_sl
@@ -1459,6 +1648,9 @@ class ATELIERSL_PT_pose_weight(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "AtelierSL"
+
+    def draw_header(self, context):
+        self.layout.label(text="", icon='STRIP_COLOR_06')
 
     def draw(self, context):
         layout = self.layout
@@ -1550,12 +1742,79 @@ class ATELIERSL_PT_pose_weight(bpy.types.Panel):
         sub_undo.operator(ATELIERSL_OT_undo_auto_refine.bl_idname, text="Undo", icon='LOOP_BACK')
 
 
+class ATELIERSL_PT_appearance_sliders(bpy.types.Panel):
+    bl_label = "6. SL Appearance & Sliders"
+    bl_idname = "ATELIERSL_PT_appearance_sliders"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "AtelierSL"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw_header(self, context):
+        self.layout.label(text="", icon='STRIP_COLOR_07')
+
+    def draw(self, context):
+        layout = self.layout
+        rig = _resolve_active_rig(context)
+        sliders = context.scene.atelier_sl_sliders
+
+        # Source indicator + Load custom avatar_lad.xml button
+        try:
+            lad = get_avatar_lad(sliders.avatar_lad_path)
+            src_lbl = lad.source_label
+        except Exception:
+            src_lbl = "SL LAD unavailable"
+
+        row = layout.row(align=True)
+        row.scale_y = 0.85
+        row.label(text=src_lbl, icon='FILE_TEXT')
+        row.operator(ATELIERSL_OT_select_avatar_lad.bl_idname, text="", icon='FILE_FOLDER')
+
+        if rig is None:
+            box = layout.box()
+            box.scale_y = 0.85
+            box.label(text="Import or spawn a body rig first.", icon='INFO')
+            return
+
+        # 1-Click Shape Presets
+        box = layout.box()
+        box.label(text="Shape QA Presets", icon='MOD_CAST')
+        grid = box.grid_flow(row_major=True, columns=2, even_columns=True, even_rows=True, align=True)
+        for pid, short_lbl in (
+            ("CURVY", "Curvy"),
+            ("PETITE", "Petite"),
+            ("ATHLETIC", "Tall / Athletic"),
+            ("VOLUPTUOUS", "Plus / Full"),
+        ):
+            op = grid.operator(ATELIERSL_OT_apply_shape_preset.bl_idname, text=short_lbl)
+            op.preset_id = pid
+        box.operator(ATELIERSL_OT_reset_appearance_sliders.bl_idname, icon='LOOP_BACK')
+
+        # Category tabs (Body / Torso / Legs)
+        row = layout.row(align=True)
+        row.prop(sliders, "slider_tab", expand=True)
+
+        # Live 0-100 SL sliders for active category
+        col = layout.column(align=True)
+        active_cat = sliders.slider_tab
+        for prop, _pid, lbl, cat, _def in SL_SLIDER_DEFS:
+            if cat == active_cat:
+                col.prop(sliders, prop, text=lbl, slider=True)
+
+        note = layout.row()
+        note.scale_y = 0.8
+        note.label(text="Non-destructive preview (exports rest pose)", icon='INFO')
+
+
 class ATELIERSL_PT_export(bpy.types.Panel):
-    bl_label = "6. Pre-Flight, LODs & Export"
+    bl_label = "7. Pre-Flight, LODs & Export"
     bl_idname = "ATELIERSL_PT_export"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "AtelierSL"
+
+    def draw_header(self, context):
+        self.layout.label(text="", icon='STRIP_COLOR_01')
 
     def draw(self, context):
         layout = self.layout
@@ -1616,6 +1875,7 @@ class ATELIERSL_PT_export(bpy.types.Panel):
 
 _CLASSES = (
     AtelierSLSceneProps,
+    AtelierSLAppearanceSliders,
     ATELIERSL_OT_import_kit,
     ATELIERSL_OT_import_starter_zip,
     ATELIERSL_OT_save_to_library,
@@ -1624,6 +1884,9 @@ _CLASSES = (
     ATELIERSL_OT_switch_pose,
     ATELIERSL_OT_reset_pose,
     ATELIERSL_OT_apply_test_pose,
+    ATELIERSL_OT_apply_shape_preset,
+    ATELIERSL_OT_reset_appearance_sliders,
+    ATELIERSL_OT_select_avatar_lad,
     ATELIERSL_OT_set_mode,
     ATELIERSL_OT_set_bone_style,
     ATELIERSL_OT_toggle_bone_group,
@@ -1646,6 +1909,7 @@ _CLASSES = (
     ATELIERSL_PT_garment_prep,
     ATELIERSL_PT_rigging,
     ATELIERSL_PT_pose_weight,
+    ATELIERSL_PT_appearance_sliders,
     ATELIERSL_PT_export,
 )
 
@@ -1654,9 +1918,12 @@ def register():
     for cls in _CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.atelier_sl = PointerProperty(type=AtelierSLSceneProps)
+    bpy.types.Scene.atelier_sl_sliders = PointerProperty(type=AtelierSLAppearanceSliders)
 
 
 def unregister():
+    if hasattr(bpy.types.Scene, "atelier_sl_sliders"):
+        del bpy.types.Scene.atelier_sl_sliders
     if hasattr(bpy.types.Scene, "atelier_sl"):
         del bpy.types.Scene.atelier_sl
     for cls in reversed(_CLASSES):

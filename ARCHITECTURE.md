@@ -114,6 +114,9 @@ AtelierSL/
 │   ├── sl_skeleton.py            # Canonical SL Bento + Collision Volume hierarchy & default scales
 │   ├── kit_importer.py           # Universal vendor .blend normalizer
 │   ├── pose_tools.py             # Lossless A/T rest switcher + 8 non-destructive QA test poses
+│   ├── appearance_sliders.py     # Live SL Appearance Slider engine driven by avatar_lad.xml (m-bones + Collision Volumes)
+│   ├── data/
+│   │   └── avatar_lad_skeletal.json  # Compact bundled SL LAD fallback when no SL/Firestorm viewer is installed
 │   ├── rig_display.py            # Bone display styles (Stick/Octahedral/Wire) & SL Bone Collections
 │   ├── body_library.py           # Local Normalized Body Library + direct Ruth2/Roth2 ZIP importer
 │   ├── garment_importer.py       # Pure-Python Collada (.dae) + OBJ/FBX/glTF/STL/PLY garment importer (rig strip & cm fix)

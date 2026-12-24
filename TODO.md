@@ -15,7 +15,7 @@
 
 ## Version 2.0 / Future Development Backlog
 - [ ] **Quad Topology Remeshing (Flow-Aligned Garment Retopology):** Revisit and expand automatic quad retopology for both unstructured triangulated cloth-sim garments and mixed quad/tri meshes (respecting garment seams, silhouette creases, and poly-budget targets; experimental prototype kept in `atelier_sl/garment_prep.py::quad_remesh_from_uv`).
-- [ ] Live Second Life Appearance Slider preview driven by `avatar_lad.xml`.
+- [x] Live Second Life Appearance Slider preview driven by `avatar_lad.xml` (23 Body/Torso/Legs SL sliders, 1-click Curvy/Petite/Athletic/Plus shape QA presets, auto-detection of Firestorm/SL `avatar_lad.xml` + compact built-in fallback).
 - [x] Pure-Python Collada (`.dae`) & multi-format garment mesh importer (`.dae`, `.obj`, `.fbx`, `.glb`/`.gltf`, `.stl`, `.ply`) with automatic rig/skeleton stripping and cm→m scale detection.
 - [x] Automatic topological Side-Aware Leg Weight Transfer (split-leg jeans/pants/shorts without cross-leg bleed) & Multi-Part Auto-Body support (paired feet/hands).
 - [x] Leg-spread / stance pose toggle (`mHipLeft` / `mHipRight` abduction) for inner-thigh & trouser weight painting.

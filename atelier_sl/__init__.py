@@ -15,6 +15,8 @@ if bpy is not None:
         importlib.reload(kit_importer)
     if "pose_tools" in locals():
         importlib.reload(pose_tools)
+    if "appearance_sliders" in locals():
+        importlib.reload(appearance_sliders)
     if "rig_display" in locals():
         importlib.reload(rig_display)
     if "body_library" in locals():
@@ -35,6 +37,7 @@ if bpy is not None:
     from . import sl_skeleton
     from . import kit_importer
     from . import pose_tools
+    from . import appearance_sliders
     from . import rig_display
     from . import body_library
     from . import garment_importer

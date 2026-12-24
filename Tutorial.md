@@ -104,7 +104,9 @@ Before rigging any single-sided or raw-UV garment imported from a cloth simulato
    - Click any non-destructive preset in **Test Poses** (**A-Pose**, **T-Pose**, **Arms Down**, **Arms Raised**, **Leg Spread**, **Walk Stride**, **Sit**, **Torso Twist**) to inspect garment deformation.
    - *(Optional)* Click **Auto-Refine Weights** (`All QA Poses` or `Current Pose`) to automatically smooth high-strain folds across loose skirts and sleeves while keeping skin-hugging elbows/ribs/hips locked; click **Undo** beside it at any time if you prefer your original weights.
    - Use the **Object / Pose / Weight** mode shortcut buttons to jump cleanly between posing the rig and fine-tuning weights by hand (in Weight mode, pick bones in **Object Data → Vertex Groups**), then click **Reset to Rest Pose**.
-5. Open **6. Pre-Flight, LODs & Export**:
+5. **Preview body shapes (`6. SL Appearance & Sliders`):**
+   - Expand **6. SL Appearance & Sliders** to stress-test how your fitted garment reacts to Second Life shape presets (**Curvy**, **Petite**, **Tall / Athletic**, **Plus / Full**) or drag individual **Body / Torso / Legs** sliders driven by `avatar_lad.xml` (non-destructive; click **Reset Sliders** when done).
+6. Open **7. Pre-Flight, LODs & Export**:
    - Select your garment and click **Check SL Readiness** — resolve any reported errors or warnings.
    - *(Optional)* Click **Generate LODs** to build matching `MED`, `LOW`, and `LOWEST` meshes.
    - Click **Export Second Life (.dae)** with **Rotate to SL +X Forward** and **Export Rigged / Fitted Mesh** checked.

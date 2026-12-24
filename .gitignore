@@ -16,6 +16,7 @@ __pycache__/
 *.obj
 !resources/*.obj
 *.zip
+dist/
 normalized_kits/
 test_output/
 .atelier_library/

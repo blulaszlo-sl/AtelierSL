@@ -10,7 +10,7 @@
 ## Milestone 4 — Verification, Licensing & Public Release
 - [ ] End-to-end Second Life Beta Grid (Aditi) upload verification across tested kits (MESHBODY Legacy, Maitreya LaraX, eBODY, EVE, Ruth2, Roth2).
 - [ ] Add `LICENSE` (`GPL-3.0-or-later`) and `THIRD_PARTY_NOTICES.md` (covering Ruth2/Roth2 `AGPL-3.0-or-later` and Linden Lab `CC-BY` UV/skeleton specs) to both the repo root and the packaged `atelier_sl/` extension.
-- [ ] Add a repeatable extension build script (`blender --command extension build`) to produce `atelier_sl-1.0.0.zip`.
+- [x] Add a repeatable extension build script (`scripts/build_extension.py` wrapping `blender --command extension validate` & `build`) to produce `dist/atelier_sl-<version>.zip`.
 - [ ] Add `CHANGELOG.md` and publish to a public git remote.
 
 ## Version 2.0 / Future Development Backlog

@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 id = "atelier_sl"
 version = "0.1.0"
 name = "AtelierSL"
-tagline = "Unified Second Life mesh creation, kit normalization, and Collada export"
+tagline = "Second Life mesh rigging, appearance sliders, and DAE studio"
 maintainer = "Blu Laszlo"
 type = "add-on"
 

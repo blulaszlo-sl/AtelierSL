@@ -50,9 +50,8 @@ Follow the section below that matches your cloth simulator.
      - **Scale:** `m` (100% / 1.0 to match Blender meters)
      - **Unified UV Coordinates** checked (so your flat-pattern UVs stay packed inside `0–1`)
 2. **Back in Blender (AtelierSL scene):**
-   - Go to **File → Import → Wavefront (.obj)** (or **FBX**) and select your exported garment.
+   - In the AtelierSL panel under **2. Import Garment Mesh**, click **OBJ (.obj)**, **Collada (.dae)**, or **FBX** (with **Strip Rigs/Weights** and **Auto-Fix CM** enabled).
    - Confirm the garment sits cleanly over the AtelierSL body in the exact same pose and scale.
-   - If the garment came in 100× too big or too small, fix the unit mismatch (`m` vs `cm` / `mm`) on export or scale around the World Origin `(0, 0, 0)` before applying transforms.
 
 ### Option B: Fashion Craft (`github.com/opopina/fashioncraft`)
 1. **In Fashion Craft:**
@@ -61,9 +60,8 @@ Follow the section below that matches your cloth simulator.
    - Lay out your UVs in Fashion Craft's UV editor so textures/logos map cleanly.
    - Export the draped garment as **`.obj`** or **`.glb` / glTF**.
 2. **Back in Blender (AtelierSL scene):**
-   - Import via **File → Import → Wavefront (.obj)** or **File → Import → glTF 2.0 (.glb/.gltf)**.
-   - Confirm the garment aligns directly on top of your AtelierSL body mesh. If Fashion Craft exported with an axis rotation or offset, align it to the body in Object Mode (do not move the body/rig).
-   - If pattern panels were exported with unwelded seam edges, weld them in Step 3 using **Merge by Distance** so vertices do not split open when the avatar moves in Second Life.
+   - In the AtelierSL panel under **2. Import Garment Mesh**, click **OBJ (.obj)** or **glTF/GLB** with **Auto-Fix CM** enabled — AtelierSL automatically detects FashionCraft's centimeter `.obj` scale (`0.01×`) and applies clean transforms!
+   - *(UV note)* FashionCraft writes 2D board UVs with **negative V** (`V < 0`) and stacked front/back panels — Step 3's **3. Garment Prep (Lining & UVs) → Fix & Pack UVs [0-1]** fixes this automatically for TextureCraft & Substance Painter!
 
 ### Option C: AC9 Cloth Sim (`openfashion-labs.github.io/ac9_cloth_sim`)
 1. **Inside the same Blender 5.2+ scene:**
@@ -79,19 +77,18 @@ Follow the section below that matches your cloth simulator.
 
 ---
 
-## Step 3: Pre-Rigging Mesh Cleanup Checklist
+## Step 3: Pre-Rigging Mesh Prep (`3. Garment Prep (Lining & UVs)`)
 
-Before rigging any garment imported from a cloth simulator, run through this quick checklist in Blender:
+Before rigging any single-sided or raw-UV garment imported from a cloth simulator, expand **3. Garment Prep (Lining & UVs)**:
 
-1. **Apply Transforms:** Select the garment in Object Mode and press **`Ctrl + A` → All Transforms** (Location `0`, Rotation `0`, Scale `1`).
-2. **Weld Open Pattern Seams (if needed):** In Edit Mode (`Tab`), press `A`, then **Mesh → Clean Up → Merge by Distance** (try `0.0005 m` to `0.0015 m`). Check visually that sewn seams closed cleanly without collapsing narrow hems or collars.
-3. **Check Face Normals:** Enable **Viewport Overlays → Face Orientation**. Outside faces should be **blue** (not red). If inverted, press `A` in Edit Mode and run **`Shift + N`** (*Recalculate Outside*).
-4. **Check Polygon Count / Retopology:**
-   - Cloth simulators often produce dense triangulated meshes (`30k–150k+` tris). For Second Life, aim for clean quads/triangles under ~10k–25k tris (lower is better for Land Impact and viewer FPS) via remeshing, decimation, or retopology before rigging.
-5. **Verify UVs & Materials:**
-   - Open **Data (green triangle) → UV Maps** and confirm at least one UV map exists (pattern-based UVs from Marvelous Designer, Fashion Craft, and AC9 are great for texturing!).
-   - Confirm the mesh has **8 or fewer material slots** (Second Life's hard per-mesh face limit).
-6. **Delete Any Leftover Vertex Groups / Armature Modifiers:** Ensure the garment starts clean with no stale armature modifiers from another rig.
+1. **Double-Sided Thickness for Second Life (Recommended for single-sided cloth):**
+   - Second Life uses backface culling, so single-sided cuffs, necklines, and flowing skirt hems look hollow from inside.
+   - Choose **Hem & Cuff Lining** (recommended — adds a crisp folded rim and `3.5 cm` inward-facing lining ONLY around open hems, cuffs, and necklines with minimal triangle cost and zero torso poke-through) or **Full Thin Solidify** (for capes, scarves, or open coats), then click **Add SL Thickness / Lining**.
+2. **Fix & Pack UVs `[0, 1]` for TextureCraft / Substance Painter (Optional):**
+   - Choose **Per Material [0-1]** (recommended — gives each SL material face its own clean `0..1` texture set) or **Single Tile [0-1]** and click **Fix & Pack UVs [0-1]**. This flips negative-V pattern UVs upright, separates stacked detail islands so AO/curvature bakes work cleanly, and packs every island inside `[0, 1]` with padding. *(Skip this step if your garment already has finished image textures mapped to its existing UVs!)*
+3. **Final Quick Checks:**
+   - Verify **Viewport Overlays → Face Orientation** shows blue outside faces.
+   - Confirm **8 or fewer material slots** (Second Life's hard per-mesh limit).
 
 ---
 
@@ -99,15 +96,15 @@ Before rigging any garment imported from a cloth simulator, run through this qui
 
 1. Make sure your **original rigged AtelierSL body** is visible (and your temporary static draping mannequin is hidden).
 2. Select **only your cleaned garment mesh** in Object Mode.
-3. Open **2. Rigging & Weights** in the **AtelierSL** sidebar:
-   - Confirm `Auto-body:` shows your target SL body (or pick it in the **Body** selector).
-   - Keep **Smooth Passes** at `2` (adjust `0–4` depending on mesh density).
+3. Open **4. Rigging & Weights** in the **AtelierSL** sidebar:
+   - Confirm `Auto-body:` shows your target SL body (or paired extremities like `Foot_High_R + Foot_High_L` for shoes), or pick a body manually.
+   - Keep **Smooth Passes** at `2` (or set `0` if you plan to use **Auto-Refine Weights** below so tight areas stay skin-locked).
    - Click **Bind & Transfer Weights**.
-4. **Test movement & refine/paint weights (`3. Weight Paint & Test Poses`):**
+4. **Test movement & refine/paint weights (`5. Weight Paint & Test Poses`):**
    - Click any non-destructive preset in **Test Poses** (**A-Pose**, **T-Pose**, **Arms Down**, **Arms Raised**, **Leg Spread**, **Walk Stride**, **Sit**, **Torso Twist**) to inspect garment deformation.
-   - *(Optional)* Click **Auto-Refine Weights for Poses** (`All QA Poses` or `Current Pose`) to automatically smooth high-strain folds across flowing skirts, inner thighs, and underarms while keeping rigid areas crisp and SL's max-4 bone limit intact.
+   - *(Optional)* Click **Auto-Refine Weights** (`All QA Poses` or `Current Pose`) to automatically smooth high-strain folds across loose skirts and sleeves while keeping skin-hugging elbows/ribs/hips locked; click **Undo** beside it at any time if you prefer your original weights.
    - Use the **Object / Pose / Weight** mode shortcut buttons to jump cleanly between posing the rig and fine-tuning weights by hand (in Weight mode, pick bones in **Object Data → Vertex Groups**), then click **Reset to Rest Pose**.
-5. Open **4. Pre-Flight, LODs & Export**:
+5. Open **6. Pre-Flight, LODs & Export**:
    - Select your garment and click **Check SL Readiness** — resolve any reported errors or warnings.
    - *(Optional)* Click **Generate LODs** to build matching `MED`, `LOW`, and `LOWEST` meshes.
    - Click **Export Second Life (.dae)** with **Rotate to SL +X Forward** and **Export Rigged / Fitted Mesh** checked.

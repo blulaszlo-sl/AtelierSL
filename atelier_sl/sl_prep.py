@@ -110,7 +110,7 @@ def validate_meshes_for_sl(objects: list[bpy.types.Object]) -> ValidationReport:
                 "Unapplied transforms detected (run Ctrl+A -> All Transforms).",
             ))
 
-        # 2. UV map check
+        # 2. UV map presence & [0, 1] texturing bounds check
         if len(me.uv_layers) == 0:
             issues.append(ValidationIssue(
                 "WARNING",
@@ -118,6 +118,23 @@ def validate_meshes_for_sl(objects: list[bpy.types.Object]) -> ValidationReport:
                 "NO_UV_MAP",
                 "No UV map found; textures will not display properly in SL.",
             ))
+        else:
+            uv_data = me.uv_layers.active.data
+            n_uv = len(uv_data)
+            if n_uv > 0:
+                flat = [0.0] * (n_uv * 2)
+                uv_data.foreach_get("uv", flat)
+                us = flat[0::2]
+                vs = flat[1::2]
+                u_min, u_max = min(us), max(us)
+                v_min, v_max = min(vs), max(vs)
+                if u_min < -0.005 or u_max > 1.005 or v_min < -0.005 or v_max > 1.005:
+                    issues.append(ValidationIssue(
+                        "WARNING",
+                        obj.name,
+                        "UV_OUT_OF_BOUNDS",
+                        f"UVs extend outside [0, 1] (U=[{u_min:.2f}..{u_max:.2f}], V=[{v_min:.2f}..{v_max:.2f}]) — run Fix & Pack UVs before texturing.",
+                    ))
 
         # 3. Material count & per-material triangle limit
         tris_per_mat: dict[int, int] = {}

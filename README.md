@@ -10,12 +10,13 @@ AtelierSL removes the headache of juggling old Blender versions, paid rigging ad
 
 - **Universal Body Dev-Kit Importer & Local Body Library ("Bring Your Own Kit"):** Import almost any Second Life `.blend` dev kit—even old Blender 2.79, 2.8, or 3.3 Avastar kits or Blender 4.5 Standalone kits—straight inside Blender 5+, save it once to your **Local Body Library**, and spawn it into any future project in 1 click.
 - **Direct Free Starter ZIP Import (Ruth2 & Roth2):** Point AtelierSL directly at a downloaded `Ruth2-master.zip` or `Roth2-master.zip` from GitHub—no manual zip extraction or folder digging required.
-- **Simulator-Agnostic Garment Workflow:** Works cleanly with mesh clothing authored in any external or in-Blender cloth simulator (**Marvelous Designer**, **Fashion Craft**, **AC9 Cloth Sim**, CLO3D, Blender Cloth) or modeled/sculpted by hand. See [Tutorial.md](Tutorial.md) for package-by-package import steps.
+- **Built-In Garment Mesh Importer (`2. Import Garment Mesh` — including Pure-Python Collada `.dae`):** Import garments directly in **Collada (`.dae`)**, **OBJ (`.obj`)**, **FBX (`.fbx`)**, **glTF / GLB (`.glb`/`.gltf`)**, **STL**, or **PLY** right inside Blender 5.2+ (even though Blender 5.0 removed native Collada support!). Automatically strips foreign rigs, skeletons, empties, cameras/lights, and stale vertex groups, auto-scales 100× centimeter cloth-sim exports, and bakes clean transforms.
+- **Simulator-Agnostic Garment Prep (`3. Garment Prep (Lining & UVs)`):** Works cleanly with mesh clothing authored in any cloth simulator (**Marvelous Designer**, **Fashion Craft**, **AC9 Cloth Sim**, CLO3D, Blender Cloth) or modeled by hand. Includes 1-click **SL-Safe Thickness / Lining** (**Hem & Cuff Lining** to fix SL backface culling without inner-torso poke-through, plus **Full Thin Solidify** for capes/open coats) and **Fix & Pack UVs [0-1]** (fixes negative-V / stacked UVs for **TextureCraft** & **Substance Painter**). See [Tutorial.md](Tutorial.md).
 - **Rig Display & Color-Coded SL Bone Groups:** Cleanly switch between **Stick**, **Octahedral**, and **Wire** bones, toggle **X-Ray**, **Names**, and **Axes**, and show/hide bone categories (`Torso`, `Arms`, `Legs`, `Collision Vol`, `Hands`, `Face`, `Wings/Tail`) with 1-click presets (`Clothing`, `SL Base`, `Volume`, `All`).
 - **One-Click A-Pose ↔ T-Pose Switching:** Switch any imported body cleanly between **A-Pose (45°)** and **T-Pose (0°)** for draping or fitting garments, with lossless restoration and automatic SL bind-matrix updates so sleeves upload accurately from either pose.
-- **One-Click Rigging, Weight Transfer & Hygiene:** Bind a garment to the SL rig, transfer weights from the visible body, smooth transitions, enforce Second Life's max-4 bones per vertex, normalize weights, and prune unused groups in a single click.
+- **One-Click Rigging, Smart Auto-Body & Side-Aware Leg Transfer (`4. Rigging & Weights`):** Bind garments or paired accessories (shoes, boots, gloves) to the SL rig with smart multi-part Auto-Body detection (automatically combining paired meshes like `Foot_High_L` + `Foot_High_R`), automatic topological **Side-Aware Leg Weight Transfer** for jeans/pants/shorts (eliminating inner-thigh cross-bleed and crotch tearing), topological weight smoothing, max-4 bone enforcement, normalization, and unused-group pruning.
 - **Weight Paint Mode Shortcuts, Non-Destructive Test Poses & Pose-Driven Auto-Refine:** Switch between **Object**, **Pose**, and **Weight** modes in 1 click (with an inline Object Data → Vertex Groups reminder), test garment deformation across 8 non-destructive Pose Mode presets (**A-Pose**, **T-Pose**, **Arms Down**, **Arms Raised**, **Leg Spread**, **Walk Stride**, **Sit**, **Torso Twist**), and optionally click **Auto-Refine Weights for Poses** to automatically detect and smooth high-strain skirt, underarm, and inner-thigh creases across poses.
-- **SL Pre-Flight Validator, LOD & Physics Helpers:** Catch SL upload errors *before* exporting (>8 materials, >110 joints, >4 weights/vert, unweighted vertices, unapplied transforms, missing UVs), generate matching `MED`/`LOW`/`LOWEST` LODs, and build low-poly convex-hull physics shapes for unrigged props.
+- **SL Pre-Flight Validator, LOD & Physics Helpers:** Catch SL upload & texturing errors *before* exporting (>8 materials, >110 joints, >4 weights/vert, unweighted vertices, unapplied transforms, missing or out-of-bounds `[0, 1]` UVs), generate matching `MED`/`LOW`/`LOWEST` LODs, and build low-poly convex-hull physics shapes for unrigged props.
 - **Built-In Second Life `.dae` Exporter for Blender 5+:** Purpose-built for Second Life rigged, fitted-mesh (Bento + Collision Volumes), and unrigged uploads after Blender removed OpenCOLLADA in 5.0.
 - **100% EULA-Safe:** AtelierSL never bundles copyrighted vendor body kits or third-party paid addon code.
 
@@ -108,7 +109,7 @@ Before testing rigged clothing, try a 1-minute unrigged upload using the include
    - *(Alternative: press `Shift + A` → **Mesh** → **Cube** if you want an ultra-fast geometric test.)*
 2. Verify it has a UV map (check the green triangle **Data** tab → **UV Maps**; the included t-shirt already has one).
 3. **Apply scale, rotation, and position:** Select the t-shirt in Object Mode and press **`Ctrl + A` → All Transforms**.
-4. With **only the t-shirt selected**, look at the **AtelierSL** panel under **4. Pre-Flight, LODs & Export**. It should say `Selected Meshes: 1`.
+4. With **only the t-shirt selected**, look at the **AtelierSL** panel under **5. Pre-Flight, LODs & Export**. It should say `Selected Meshes: 1`.
 5. Click **Export Second Life (.dae)**.
 6. **Change the filename** at the bottom of the file browser (for example, `test_tshirt_unrigged.dae` — don't leave the default untitled filename), uncheck **Export Rigged / Fitted Mesh** if you want a strictly static prop, and click **Export Second Life (.dae)**.
 7. Check the **Last Export** box right inside the **AtelierSL** panel to confirm it succeeded (shows filename and triangle count).
@@ -125,20 +126,24 @@ Before testing rigged clothing, try a 1-minute unrigged upload using the include
 
 #### Fast One-Click Method (Recommended)
 1. **Import or create your garment positioned over the normalized body:**
-   - **Easiest option (included test t-shirt):** Go to **File → Import → Wavefront (.obj)** and select `AtelierSL/resources/short-t-shirt-larax-retopo.Legacy.obj`. Make sure your imported body is in **A-Pose (45°)** (click **`A-Pose (45°)`** in the AtelierSL panel if you imported a T-pose body!). Adjust position/scale slightly if needed so it wraps cleanly around the torso and shoulders.
-2. **Bind & Transfer Weights in one click:**
+   - Under **2. Import Garment Mesh**, click **Collada (.dae)**, **OBJ (.obj)**, **FBX**, **glTF/GLB**, **STL**, **PLY**, or **Import Any Mesh (Auto-Detect)** (with **Strip Rigs/Weights** and **Auto-Fix CM** enabled by default).
+   - **Easiest option (included test t-shirt):** Click **OBJ (.obj)** and select `AtelierSL/resources/short-t-shirt-larax-retopo.Legacy.obj`. Make sure your imported body is in **A-Pose (45°)** (click **`A-Pose (45°)`** in the AtelierSL panel if you imported a T-pose body!). Adjust position/scale slightly if needed so it wraps cleanly around the torso and shoulders.
+2. *(Optional — Cloth-Sim Garment Prep)* If your garment came from **Fashion Craft**, **Marvelous Designer**, or **AC9 Cloth Sim**, expand **3. Garment Prep (Lining & UVs)**:
+   - Click **Add SL Thickness / Lining** (recommended: **Hem & Cuff Lining** so open sleeves, hems, and necklines aren't invisible from inside under Second Life's backface culling, without doubling the whole torso; or choose **Full Thin Solidify** for capes/open jackets).
+   - Click **Fix & Pack UVs [0-1]** (**Per Material [0-1]** for Second Life + TextureCraft / Substance Painter) to flip negative-V pattern UVs upright and pack every island cleanly inside `[0, 1]` with padding. *(Skip UV repacking if your mesh already has finished image textures mapped to its existing UVs!)*
+3. **Bind & Transfer Weights in one click:**
    - Select **only your garment mesh** in Object Mode.
-   - In the **AtelierSL** panel under **2. Rigging & Weights**:
-     - Leave **Body** blank to use the auto-detected visible body mesh (shown as `Auto-body: ...`), or pick a specific body mesh manually.
-     - Keep **Smooth Passes** at `2` (or set `0` if you prefer raw nearest-surface weights).
+   - In the **AtelierSL** panel under **4. Rigging & Weights**:
+     - Leave **Body** blank to use the auto-detected visible body mesh(es) (shown as `Auto-body: ...`, including paired parts like `Foot_High_L + Foot_High_R` for shoes!), or pick a specific body mesh manually.
+     - Keep **Smooth Passes** at `2` (or set `0` if you plan to run **Auto-Refine Weights** for tightest skin-lock on elbows/hips).
      - Click **Bind & Transfer Weights**.
-   - AtelierSL automatically applies transforms, transfers SL bone weights from the body, smooths rough transitions, enforces Second Life's max-4 weights/vertex limit, normalizes to `1.0`, prunes empty groups, and binds the garment to the `_SL_Rig`.
-3. **Run SL Pre-Flight Check (and optional LODs):**
-   - Still with your garment selected, under **4. Pre-Flight, LODs & Export**, click **Check SL Readiness**. Confirm the box shows **Ready (0 issues)** (if you edited weights manually later, click **Smooth Weights** or **Clean & Limit (Max 4)** to fix warnings).
+   - AtelierSL automatically applies transforms, transfers SL bone weights from the body (using topological Side-Aware Leg Transfer for split-leg trousers/jeans and multi-part transfer for paired extremities), smooths rough transitions, enforces Second Life's max-4 weights/vertex limit, normalizes to `1.0`, prunes empty groups, and binds the garment to the `_SL_Rig`.
+4. **Run SL Pre-Flight Check (and optional LODs):**
+   - Still with your garment selected, under **6. Pre-Flight, LODs & Export**, click **Check SL Readiness**. Confirm the box shows **Ready (0 issues)** (if you edited weights manually later, click **Smooth Weights** or **Clean & Limit (Max 4)** to fix warnings).
    - *(Optional)* Click **Generate LODs** to create `MED`, `LOW`, and `LOWEST` copies in an `AtelierSL LODs:` collection (weights, UVs, and materials preserved) for lower Land Impact / custom LOD upload.
    - *(For unrigged props)* Click **Physics Hull** to create a lightweight `<name>_PHYS` convex hull for the SL Uploader's Physics tab.
-4. **Export your rigged `.dae` file:**
-   - Still under **4. Pre-Flight, LODs & Export**, confirm `Selected Meshes: 1` (only your garment selected) and click **Export Second Life (.dae)**.
+5. **Export your rigged `.dae` file:**
+   - Still under **6. Pre-Flight, LODs & Export**, confirm `Selected Meshes: 1` (only your garment selected) and click **Export Second Life (.dae)**.
    - Give your export a clear filename (e.g., `test_tshirt_legacy.dae`), keep all three default boxes checked (`Rotate to SL +X Forward`, `Export Rigged / Fitted Mesh`, `Apply Non-Armature Modifiers`), and click **Export Second Life (.dae)**.
    - Confirm the result right inside the **Last Export** box in the AtelierSL panel. *(Want Blender's full log too? Switch any editor corner to **Scripting → Info**, or on Windows click **Window → Toggle System Console**.)*
 
@@ -154,13 +159,13 @@ If you prefer to perform the rigging steps manually without using the one-click 
 ### Step 5: Checking, Smoothing & Adjusting Weights (Before Uploading)
 Nearest-surface weight transfer gets you ~90% of the way there, especially on form-fitting tops. Checking and smoothing weights takes 2 minutes and prevents jagged creases in Second Life:
 
-1. **Test movement live with Test Poses (`3. Weight Paint & Test Poses`):**
+1. **Test movement live with Test Poses (`4. Weight Paint & Test Poses`):**
    - Click any non-destructive preset in **Test Poses** (**A-Pose**, **T-Pose**, **Arms Down**, **Arms Raised**, **Leg Spread**, **Walk Stride**, **Sit**, **Torso Twist**) to check how your garment deforms—you can even switch poses while staying in **Weight Paint** mode!
-   - *(Optional — Auto-Refine)* If flowing skirts, sleeves, or underarms show jagged folds in Walk/Sit/Arms Raised, click **Auto-Refine Weights for Poses** (`All QA Poses` or `Current Pose`). AtelierSL automatically detects high-strain edges across the test poses and adaptively smooths only the strained regions while keeping SL's max-4 bone limit intact (`Ctrl + Z` undoable).
+   - *(Optional — Body-Aware Auto-Refine + Undo)* If flowing skirts, sleeves, or underarms show jagged folds in Walk/Sit/Arms Raised, click **Auto-Refine Weights** (`All QA Poses` or `Current Pose`). AtelierSL locks skin-hugging areas (`≤ 1.8 cm`, such as elbows, ribs, and buttocks) to prevent poke-through while smoothing loose strained regions (flowing skirt pleats, wide sleeves), keeping SL's max-4 bone limit intact. Click **Undo** right beside it at any time—even after switching poses to inspect—to restore your exact previous weights.
    - Or click the **Pose** mode shortcut button to manually rotate individual bones (`mShoulderLeft`, `mTorso`, `mHipLeft`) with `R`.
    - When finished testing, click **Reset to Rest Pose** to snap cleanly back to rest pose.
 2. **Inspect & paint bone weights in Weight Paint Mode:**
-   - Click the **Weight** mode shortcut button under **3. Weight Paint & Test Poses** (it automatically remembers your garment mesh and returns straight to it even after posing the rig).
+   - Click the **Weight** mode shortcut button under **4. Weight Paint & Test Poses** (it automatically remembers your garment mesh and returns straight to it even after posing the rig).
    - As shown in the panel tip, open the green triangle **Object Data** tab in the Properties panel → **Vertex Groups** to pick any bone (`mChest`, `mShoulderLeft`, `mHipLeft`, `LEFT_PEC`, `BELLY`, etc.) and view its heat map (**Dark Blue** = 0%, **Green/Yellow** = medium, **Red** = 100%).
 3. **Smooth rough weight transitions:**
    - While in **Weight Paint** mode, open the top **Weights** menu → **Smooth**.

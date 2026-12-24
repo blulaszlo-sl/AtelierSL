@@ -116,15 +116,18 @@ AtelierSL/
 │   ├── pose_tools.py             # Lossless A/T rest switcher + 8 non-destructive QA test poses
 │   ├── rig_display.py            # Bone display styles (Stick/Octahedral/Wire) & SL Bone Collections
 │   ├── body_library.py           # Local Normalized Body Library + direct Ruth2/Roth2 ZIP importer
-│   ├── rigging_tools.py          # Bind to SL rig, weight transfer, pose-driven auto-refine & 4-bone hygiene
-│   ├── sl_prep.py                # Pre-flight validator (8 mats, 4 weights, UVs, LOD parity) & LOD/Phys
+│   ├── garment_importer.py       # Pure-Python Collada (.dae) + OBJ/FBX/glTF/STL/PLY garment importer (rig strip & cm fix)
+│   ├── garment_prep.py           # SL hem lining/solidify & [0-1] UV pack (+ experimental quad_remesh_from_uv)
+│   ├── rigging_tools.py          # Bind to SL rig, side-aware leg transfer, multi-source auto-body, auto-refine & 4-bone hygiene
+│   ├── sl_prep.py                # Pre-flight validator (8 mats, 4 weights, [0-1] UVs, LOD parity) & LOD/Phys
 │   ├── sl_dae_exporter.py        # Pure-Python SL Collada 1.4.1 exporter (rigged + unrigged)
-│   └── ui.py                     # Unified 4-section N-panel UI (+ Rig Display sub-panel) & 20 operators
+│   └── ui.py                     # Unified 5-section N-panel UI (+ Rig Display sub-panel) & 24 operators
 ├── resources/                    # Bundled test garment (short-t-shirt-larax-retopo.Legacy.obj)
 └── tests/                        # Headless Blender 5.3.1 automated verification suite
     ├── test_kit_importer.py      # Normalization tests across all vendor kits
     ├── test_dae_exporter.py      # Collada XML schema, matrix, weight & round-trip tests
-    ├── test_pose_tools.py        # Lossless T <-> A pose switching & SL bind_mat math tests
+    ├── test_pose_tools.py        # Lossless T <-> A pose switching, QA poses & Auto-Refine/Undo tests
+    ├── test_garment_prep.py      # Pattern quad remesh, SL lining/solidify & [0-1] UV packing tests
     ├── test_milestone2.py        # Rigging, weight hygiene, pre-flight, LOD & physics hull tests
     └── test_milestone3.py        # Body library, Ruth2/Roth2 ZIP & Rig Display tests
 ```
@@ -146,7 +149,8 @@ AtelierSL/
 - **Milestone 3 (Complete — Ready for User Hands-On Testing):**
   - `body_library.py`: Local Normalized Body Library (compressed `.blend` + `.json` save/list/spawn/delete) + direct `Ruth2-master.zip` / `Roth2-master.zip` starter importer.
   - `rig_display.py`: Blender 5 native Bone Collections & color-coded SL bone visibility grid (`Torso`, `Arms`, `Legs`, `Collision Vol`, `Hands`, `Face`, `Wings/Tail`), display styles (`Octahedral`/`Stick`/`Wire`), flags (`X-Ray`/`Names`/`Axes`), and presets (`Clothing`/`SL Base`/`Volume`/`All`).
-  - `pose_tools.py`, `rigging_tools.py` & `ui.py`: Dedicated **3. Weight Paint & Test Poses** panel with 1-click **Object / Pose / Weight** mode shortcuts (auto-targeting the SL rig or remembered garment mesh, plus inline Object Data → Vertex Groups instruction), 8 non-destructive Pose Mode QA presets (`A-Pose`, `T-Pose`, `Arms Down`, `Arms Raised`, `Leg Spread`, `Walk Stride`, `Sit`, `Torso Twist`) + `Reset to Rest Pose`, and optional **Auto-Refine Weights for Poses** (LBS pose-strain feedback smoothing targeting jagged skirt/underarm folds while preserving low-strain areas and SL's max-4 bone limit).
+  - `garment_prep.py`: Dedicated **2. Garment Prep (Quads, Lining & UVs)** panel with 1-click **Pattern Quad Remesh** (separating folded-over UV seams and projecting clean grain-aligned quads per pattern panel while preserving quad hard-surface details), **SL Thickness / Lining** (`HEMS_LINING` for low-poly double-sided hems/cuffs/necklines with lockstep weights + `FULL_SOLIDIFY`), and **Fix & Pack UVs [0-1]** (flipping negative-V board coordinates upright and packing islands cleanly per material or unified for TextureCraft / Substance Painter).
+  - `pose_tools.py`, `rigging_tools.py` & `ui.py`: Dedicated **4. Weight Paint & Test Poses** panel with 1-click **Object / Pose / Weight** mode shortcuts (auto-targeting the SL rig or remembered garment mesh, plus inline Object Data → Vertex Groups instruction), 8 non-destructive Pose Mode QA presets (`A-Pose`, `T-Pose`, `Arms Down`, `Arms Raised`, `Leg Spread`, `Walk Stride`, `Sit`, `Torso Twist`) + `Reset to Rest Pose`, and optional body-aware **Auto-Refine Weights** + **Undo** (skin-locked `≤ 1.8 cm` to prevent poke-through while smoothing loose flowing regions).
 - **Milestone 4 (Next — Packaging, Documentation, Licensing & Multi-Body Release):**
   - End-to-end user testing of Milestone 3 (Body Library, Rig Display, cloth-sim garment import → rig → SL/Aditi upload) across Legacy, Maitreya LaraX, eBODY, EVE, and Ruth2/Roth2, resolving any edge cases.
   - Expand [Tutorial.md](Tutorial.md) with verified walkthroughs for Marvelous Designer, Fashion Craft, and AC9 Cloth Sim (see [TODO.md](TODO.md)).

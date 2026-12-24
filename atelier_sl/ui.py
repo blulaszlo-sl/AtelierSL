@@ -17,6 +17,14 @@ from .body_library import (
     save_kit_to_library,
     spawn_kit_from_library,
 )
+from .garment_importer import (
+    SUPPORTED_FORMATS,
+    import_garment_mesh,
+)
+from .garment_prep import (
+    add_garment_thickness,
+    fix_and_pack_uvs,
+)
 from .kit_importer import import_and_normalize_kit
 from .pose_tools import (
     ACTIVE_TEST_POSE_PROP,
@@ -81,17 +89,57 @@ def _resolve_active_rig(context: bpy.types.Context) -> bpy.types.Object | None:
     rigs = [o for o in context.scene.objects if o.type == 'ARMATURE' and "atelier_kit_meta" in o]
     if len(rigs) == 1:
         return rigs[0]
+    visible_rigs = [r for r in rigs if r.visible_get()]
+    if len(visible_rigs) == 1:
+        return visible_rigs[0]
     return None
 
 
-def _resolve_source_body(context: bpy.types.Context, rig: bpy.types.Object | None) -> bpy.types.Object | None:
-    """Return user-selected source body, or auto-pick the sole/largest visible mesh on rig."""
+def _object_world_bbox(obj: bpy.types.Object) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """Return ((min_x, min_y, min_z), (max_x, max_y, max_z)) in world space."""
+    from mathutils import Vector
+    corners = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
+    xs = [c.x for c in corners]
+    ys = [c.y for c in corners]
+    zs = [c.z for c in corners]
+    return (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs))
+
+
+def _bbox_overlap_volume(
+    a: tuple[tuple[float, float, float], tuple[float, float, float]],
+    b: tuple[tuple[float, float, float], tuple[float, float, float]],
+) -> float:
+    """Return 3D intersection volume of two axis-aligned bounding boxes."""
+    dx = max(0.0, min(a[1][0], b[1][0]) - max(a[0][0], b[0][0]))
+    dy = max(0.0, min(a[1][1], b[1][1]) - max(a[0][1], b[0][1]))
+    dz = max(0.0, min(a[1][2], b[1][2]) - max(a[0][2], b[0][2]))
+    return dx * dy * dz
+
+
+_BODY_CORE_VGROUPS = frozenset({
+    "mPelvis", "mTorso", "mChest", "mHipLeft", "mHipRight",
+    "PELVIS", "BELLY", "CHEST", "L_UPPER_LEG", "R_UPPER_LEG",
+})
+_ACCESSORY_NAME_HINTS = (
+    "hand", "nail", "pedicure", "head", "eye", "lash", "brow", "teeth", "tooth", "tongue",
+)
+
+
+def _resolve_source_bodies(context: bpy.types.Context, rig: bpy.types.Object | None) -> list[bpy.types.Object]:
+    """Return user-selected source body, or smartly auto-pick all matching visible body mesh(es) on rig.
+
+    Supports both full-body garments (preferring the full torso/pelvis body mesh
+    over high-poly extremities like Hands_DevKit) AND multi-part extremity garments
+    (such as a pair of shoes overlapping separate Foot_High_L + Foot_High_R meshes).
+    Excludes previously AtelierSL-rigged garments so rigging a second mesh onto
+    the same avatar always transfers from the body, never from another garment.
+    """
     props = getattr(context.scene, "atelier_sl", None)
     if props is not None and props.source_body is not None and props.source_body.type == 'MESH':
-        return props.source_body
+        return [props.source_body]
 
     if rig is None:
-        return None
+        return []
 
     selected_set = set(context.selected_objects)
     candidates = [
@@ -99,13 +147,67 @@ def _resolve_source_body(context: bpy.types.Context, rig: bpy.types.Object | Non
         if o.type == 'MESH'
         and o.parent == rig
         and o not in selected_set
+        and not o.get("atelier_garment", False)
         and o.visible_get()
-        and len(o.vertex_groups) >= 10
+        and len(o.vertex_groups) >= 1
     ]
     if not candidates:
-        return None
-    candidates.sort(key=lambda o: len(o.data.vertices), reverse=True)
-    return candidates[0]
+        return []
+
+    # Gather selected garment mesh(es) for 3D overlap scoring
+    sel_garments = [o for o in context.selected_objects if o.type == 'MESH' and (o.parent != rig or o.get("atelier_garment", False))]
+    if not sel_garments:
+        sel_garments = [o for o in context.selected_objects if o.type == 'MESH']
+    garment_bboxes = [_object_world_bbox(g) for g in sel_garments]
+
+    def _score_candidate(o: bpy.types.Object) -> tuple[int, int, int, float, int]:
+        bb = _object_world_bbox(o)
+        z_height = bb[1][2] - bb[0][2]
+        vnames = {vg.name for vg in o.vertex_groups}
+        core_hits = len(vnames & _BODY_CORE_VGROUPS)
+        is_full_body = int(z_height >= 0.60 and core_hits >= 3)
+        overlap = sum(_bbox_overlap_volume(bb, gbb) for gbb in garment_bboxes) if garment_bboxes else 0.0
+        has_overlap = int(overlap > 1e-6)
+        lname = o.name.lower()
+        not_accessory = int(not any(h in lname for h in _ACCESSORY_NAME_HINTS))
+        return (
+            has_overlap,        # 1. Must overlap selected garment when one is selected
+            is_full_body,       # 2. Full torso/pelvis body beats hands/feet/head
+            not_accessory,      # 3. Avoid hands/nails/head if tied
+            round(overlap, 4),  # 4. Larger 3D overlap with garment
+            len(o.data.vertices),
+        )
+
+    scored = sorted(candidates, key=_score_candidate, reverse=True)
+    best = scored[0]
+    if not garment_bboxes:
+        return [best]
+
+    # Collect all overlapping non-accessory body parts when best is NOT a full-body mesh
+    # (e.g. Foot_High_L + Foot_High_R for shoes, or Hand_L + Hand_R for gloves),
+    # or when another overlapping extremity (like feet on tall boots/jeans) also intersects the garment.
+    best_score = _score_candidate(best)
+    if best_score[0] == 0:
+        return [best]
+
+    if best_score[1] == 0:
+        # Extremity garment (shoes, gloves, socks, head accessories): include all overlapping sibling parts!
+        overlapping = [o for o in scored if _score_candidate(o)[0] == 1]
+        return overlapping if overlapping else [best]
+
+    # Full-body garment: return the full body mesh (plus any overlapping foot meshes if garment reaches ankles)
+    result = [best]
+    for o in scored[1:]:
+        sc = _score_candidate(o)
+        if sc[0] == 1 and sc[1] == 0 and "foot" in o.name.lower():
+            result.append(o)
+    return result
+
+
+def _resolve_source_body(context: bpy.types.Context, rig: bpy.types.Object | None) -> bpy.types.Object | None:
+    """Return the primary resolved source body mesh on rig."""
+    bodies = _resolve_source_bodies(context, rig)
+    return bodies[0] if bodies else None
 
 
 def _resolve_weight_mesh(context: bpy.types.Context, rig: bpy.types.Object | None) -> bpy.types.Object | None:
@@ -189,6 +291,58 @@ class AtelierSLSceneProps(bpy.types.PropertyGroup):
         default=10,
         min=2,
         max=24,
+    )
+    thickness_mode: EnumProperty(
+        name="Thickness Mode",
+        description="How to make a single-sided garment double-sided for Second Life backface culling",
+        items=[
+            ('HEMS_LINING', "Hem & Cuff Lining", "Extrude an inward-facing lining only around open hems, cuffs, and necklines (recommended for SL)"),
+            ('FULL_SOLIDIFY', "Full Thin Solidify", "Create a full thin inner shell with rim (best for capes, scarves, or open coats)"),
+        ],
+        default='HEMS_LINING',
+    )
+    thickness_mm: FloatProperty(
+        name="Thick (mm)",
+        description="Rim/shell inward offset thickness in millimeters",
+        default=2.0,
+        min=0.5,
+        max=10.0,
+        precision=1,
+    )
+    lining_depth_cm: FloatProperty(
+        name="Depth (cm)",
+        description="How far inside hems, cuffs, and necklines the inner lining extends (Hem & Cuff Lining mode)",
+        default=3.5,
+        min=0.8,
+        max=12.0,
+        precision=1,
+    )
+    uv_pack_mode: EnumProperty(
+        name="UV Pack Mode",
+        description="Pack each SL material face into its own [0, 1] tile (recommended for SL & TextureCraft/Substance) or combine all into one tile",
+        items=[
+            ('PER_MATERIAL', "Per Material [0-1]", "Pack each material face independently inside [0, 1] (matches SL faces & PBR texture sets)"),
+            ('UNIFIED', "Single Tile [0-1]", "Pack every island on the mesh into one shared [0, 1] atlas"),
+        ],
+        default='PER_MATERIAL',
+    )
+    uv_pack_margin: FloatProperty(
+        name="Margin",
+        description="Padding margin between packed UV islands (fraction of UV tile)",
+        default=0.015,
+        min=0.002,
+        max=0.05,
+        precision=3,
+    )
+    import_strip_rig: BoolProperty(
+        name="Strip Rigs & Weights",
+        description="Remove imported armatures, skeletons, empties, cameras/lights, Armature modifiers, and stale vertex groups",
+        default=True,
+    )
+    import_auto_fix_cm: BoolProperty(
+        name="Auto-Fix CM Scale",
+        description="Automatically scale 100x centimeter-exported cloth-sim files (FashionCraft / Marvelous Designer) to meters",
+        default=True,
     )
 
 
@@ -551,7 +705,154 @@ class ATELIERSL_OT_bone_preset(bpy.types.Operator):
 
 
 # ---------------------------------------------------------------------------
-# Section 2 Operators: Rigging & Weight Hygiene
+# Section 2 Operators: Garment Mesh Import (DAE, OBJ, FBX, glTF/GLB, STL, PLY)
+# ---------------------------------------------------------------------------
+
+class ATELIERSL_OT_import_garment_mesh(bpy.types.Operator, ImportHelper):
+    """Import a garment mesh (.dae, .obj, .fbx, .glb/.gltf, .stl, .ply) and strip foreign rigs/weights"""
+    bl_idname = "ateliersl.import_garment_mesh"
+    bl_label = "Import Garment Mesh"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    file_format: EnumProperty(
+        name="Format",
+        items=[
+            ('AUTO', "All Supported", "Auto-detect .dae, .obj, .fbx, .glb, .gltf, .stl, .ply"),
+            ('DAE', "Collada (.dae)", "Pure-Python Collada 1.4.1/1.5 mesh importer (strips skeletons & weights)"),
+            ('OBJ', "Wavefront OBJ (.obj)", "Import Wavefront OBJ mesh"),
+            ('FBX', "FBX (.fbx)", "Import FBX mesh (strips foreign rigs & empties)"),
+            ('GLTF', "glTF / GLB (.glb/.gltf)", "Import glTF 2.0 / GLB mesh"),
+            ('STL', "STL (.stl)", "Import STL mesh"),
+            ('PLY', "PLY (.ply)", "Import PLY mesh"),
+        ],
+        default='AUTO',
+    )
+    filter_glob: StringProperty(
+        default="*.dae;*.obj;*.fbx;*.glb;*.gltf;*.stl;*.ply",
+        options={'HIDDEN'},
+    )
+    strip_rig: BoolProperty(
+        name="Strip Rigs & Weights",
+        description="Remove imported skeletons, armatures, empties, lights/cameras, and stale vertex groups",
+        default=True,
+    )
+    auto_fix_cm_scale: BoolProperty(
+        name="Auto-Fix CM Scale (100x -> m)",
+        description="Automatically scale meshes taller than 8m by 0.01 (for cm-scale cloth-sim exports)",
+        default=True,
+    )
+
+    def invoke(self, context, event):
+        fmt_info = SUPPORTED_FORMATS.get(self.file_format, SUPPORTED_FORMATS["AUTO"])
+        self.filter_glob = fmt_info[1]
+        props = getattr(context.scene, "atelier_sl", None)
+        if props is not None:
+            self.strip_rig = props.import_strip_rig
+            self.auto_fix_cm_scale = props.import_auto_fix_cm
+        return super().invoke(context, event)
+
+    def execute(self, context):
+        try:
+            rep = import_garment_mesh(
+                filepath=self.filepath,
+                context=context,
+                strip_rig=self.strip_rig,
+                auto_fix_cm_scale=self.auto_fix_cm_scale,
+                apply_transforms=True,
+            )
+        except Exception as exc:
+            self.report({'ERROR'}, f"Mesh import failed: {exc}")
+            return {'CANCELLED'}
+
+        extras = []
+        if rep.stripped_objects > 0 or rep.stripped_vertex_groups > 0:
+            extras.append(
+                f"stripped {rep.stripped_armatures} rig(s), {rep.stripped_objects} non-mesh obj(s), "
+                f"{rep.stripped_vertex_groups} vgroup(s)"
+            )
+        if rep.auto_scaled_cm:
+            extras.append("auto-scaled cm->m (0.01x)")
+        extra_str = f" ({'; '.join(extras)})" if extras else ""
+        names = ", ".join(rep.imported_meshes[:3]) + ("..." if len(rep.imported_meshes) > 3 else "")
+        self.report(
+            {'INFO'},
+            f"Imported {rep.format_used}: {names} ({rep.total_vertices:,} verts, {rep.total_faces:,} faces){extra_str}",
+        )
+        return {'FINISHED'}
+
+
+# ---------------------------------------------------------------------------
+# Section 3 Operators: Garment Mesh Prep (SL Lining & Texturing UVs)
+# ---------------------------------------------------------------------------
+
+class ATELIERSL_OT_add_thickness(bpy.types.Operator):
+    """Add SL-safe Hem & Cuff Inner Lining or Full Thin Solidify to prevent backface invisibility"""
+    bl_idname = "ateliersl.add_thickness"
+    bl_label = "Add SL Thickness / Lining"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        meshes = [o for o in context.selected_objects if o.type == 'MESH']
+        if not meshes:
+            self.report({'ERROR'}, "Select a garment mesh object first.")
+            return {'CANCELLED'}
+        props = context.scene.atelier_sl
+        for obj in meshes:
+            try:
+                rep = add_garment_thickness(
+                    obj=obj,
+                    mode=props.thickness_mode,
+                    thickness_mm=props.thickness_mm,
+                    lining_depth_cm=props.lining_depth_cm,
+                    context=context,
+                )
+            except Exception as exc:
+                self.report({'ERROR'}, f"Thickness/lining failed on '{obj.name}': {exc}")
+                return {'CANCELLED'}
+            extra = f" ({rep.boundary_loops_lined} opening loops lined)" if rep.mode == "HEMS_LINING" else ""
+            self.report(
+                {'INFO'},
+                f"Updated '{rep.mesh_name}' [{rep.mode}]: +{rep.added_faces} faces{extra} "
+                f"(total {rep.faces_after} faces).",
+            )
+        return {'FINISHED'}
+
+
+class ATELIERSL_OT_fix_pack_uvs(bpy.types.Operator):
+    """Fix negative/flipped/stacked UVs and pack cleanly inside [0, 1] for TextureCraft & Substance Painter"""
+    bl_idname = "ateliersl.fix_pack_uvs"
+    bl_label = "Fix & Pack UVs [0-1]"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        meshes = [o for o in context.selected_objects if o.type == 'MESH']
+        if not meshes:
+            self.report({'ERROR'}, "Select a garment mesh object first.")
+            return {'CANCELLED'}
+        props = context.scene.atelier_sl
+        for obj in meshes:
+            try:
+                rep = fix_and_pack_uvs(
+                    obj=obj,
+                    mode=props.uv_pack_mode,
+                    margin=props.uv_pack_margin,
+                    fix_negative_v=True,
+                    context=context,
+                )
+            except Exception as exc:
+                self.report({'ERROR'}, f"UV fix/pack failed on '{obj.name}': {exc}")
+                return {'CANCELLED'}
+            flip_note = ", flipped -V upright" if rep.flipped_negative_v else ""
+            self.report(
+                {'INFO'},
+                f"Packed '{rep.mesh_name}' ({rep.islands_packed} islands across {rep.groups_packed} tile(s){flip_note}): "
+                f"U=[{rep.u_range[0]:.3f}..{rep.u_range[1]:.3f}], V=[{rep.v_range[0]:.3f}..{rep.v_range[1]:.3f}].",
+            )
+        return {'FINISHED'}
+
+
+# ---------------------------------------------------------------------------
+# Section 3 Operators: Rigging & Weight Hygiene
 # ---------------------------------------------------------------------------
 
 class ATELIERSL_OT_bind_transfer(bpy.types.Operator):
@@ -566,18 +867,22 @@ class ATELIERSL_OT_bind_transfer(bpy.types.Operator):
             self.report({'ERROR'}, "Import or spawn a body kit first so an AtelierSL rig is in the scene.")
             return {'CANCELLED'}
 
-        source_body = _resolve_source_body(context, rig)
-        if source_body is None:
+        source_bodies = _resolve_source_bodies(context, rig)
+        if not source_bodies:
             self.report({'ERROR'}, "No visible source body found. Pick a Source Body mesh in the panel.")
             return {'CANCELLED'}
+        source_body = source_bodies[0]
+        extra_bodies = source_bodies[1:]
+        source_set = set(source_bodies)
 
-        garments = [o for o in context.selected_objects if o.type == 'MESH' and o != source_body]
+        garments = [o for o in context.selected_objects if o.type == 'MESH' and o not in source_set]
         if not garments:
             self.report({'ERROR'}, "Select your garment mesh(es) first (do not select only the body).")
             return {'CANCELLED'}
 
         props = context.scene.atelier_sl
         total_groups = 0
+        src_desc = source_body.name
         for garment in garments:
             try:
                 rep = bind_and_transfer_weights(
@@ -587,8 +892,10 @@ class ATELIERSL_OT_bind_transfer(bpy.types.Operator):
                     context=context,
                     smooth_iterations=props.smooth_iterations,
                     smooth_factor=props.smooth_factor,
+                    extra_source_bodies=extra_bodies,
                 )
                 total_groups = rep.active_groups
+                src_desc = rep.source_body_name
                 if rep.unweighted_vertices > 0:
                     self.report(
                         {'WARNING'},
@@ -600,7 +907,7 @@ class ATELIERSL_OT_bind_transfer(bpy.types.Operator):
 
         self.report(
             {'INFO'},
-            f"Bound {len(garments)} garment(s) from '{source_body.name}' "
+            f"Bound {len(garments)} garment(s) from '{src_desc}' "
             f"({total_groups} SL bones, {props.smooth_iterations} smooth passes, max 4 weights/vert).",
         )
         return {'FINISHED'}
@@ -1027,8 +1334,92 @@ class ATELIERSL_PT_rig_display(bpy.types.Panel):
             op.preset = preset_id
 
 
+class ATELIERSL_PT_garment_import(bpy.types.Panel):
+    bl_label = "2. Import Garment Mesh"
+    bl_idname = "ATELIERSL_PT_garment_import"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "AtelierSL"
+
+    def draw(self, context):
+        layout = self.layout
+        props = context.scene.atelier_sl
+
+        # Primary SL formats: Collada (.dae) & Wavefront OBJ (.obj)
+        row = layout.row(align=True)
+        row.scale_y = 1.15
+        op_dae = row.operator(
+            ATELIERSL_OT_import_garment_mesh.bl_idname,
+            text="Collada (.dae)",
+            icon='IMPORT',
+        )
+        op_dae.file_format = 'DAE'
+        op_obj = row.operator(
+            ATELIERSL_OT_import_garment_mesh.bl_idname,
+            text="OBJ (.obj)",
+            icon='IMPORT',
+        )
+        op_obj.file_format = 'OBJ'
+
+        # Other popular 3D garment / cloth-sim / sculpt formats
+        row = layout.row(align=True)
+        for fmt_id, lbl in (('FBX', "FBX"), ('GLTF', "glTF/GLB"), ('STL', "STL"), ('PLY', "PLY")):
+            op = row.operator(ATELIERSL_OT_import_garment_mesh.bl_idname, text=lbl)
+            op.file_format = fmt_id
+
+        # Auto-detect file browser
+        op_auto = layout.operator(
+            ATELIERSL_OT_import_garment_mesh.bl_idname,
+            text="Import Any Mesh (Auto-Detect)",
+            icon='FILE_3D',
+        )
+        op_auto.file_format = 'AUTO'
+
+        # Cleanup toggles
+        row = layout.row(align=True)
+        row.prop(props, "import_strip_rig", text="Strip Rigs/Weights", toggle=True)
+        row.prop(props, "import_auto_fix_cm", text="Auto-Fix CM", toggle=True)
+
+
+class ATELIERSL_PT_garment_prep(bpy.types.Panel):
+    bl_label = "3. Garment Prep (Lining & UVs)"
+    bl_idname = "ATELIERSL_PT_garment_prep"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "AtelierSL"
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        layout = self.layout
+        props = context.scene.atelier_sl
+        sel_meshes = [o for o in context.selected_objects if o.type == 'MESH']
+        has_mesh = len(sel_meshes) > 0
+
+        # 1. SL-Safe Double-Sided Lining / Solidify
+        box = layout.box()
+        box.label(text="Double-Sided for SL (Backface Fix)", icon='MOD_SOLIDIFY')
+        box.prop(props, "thickness_mode", text="")
+        row = box.row(align=True)
+        row.prop(props, "thickness_mm")
+        if props.thickness_mode == 'HEMS_LINING':
+            row.prop(props, "lining_depth_cm")
+        sub = box.row()
+        sub.enabled = has_mesh
+        sub.operator(ATELIERSL_OT_add_thickness.bl_idname, icon='MOD_SOLIDIFY')
+
+        # 2. Texturing-Ready UV Fix & Pack
+        box = layout.box()
+        box.label(text="Texturing UVs (TextureCraft / Substance)", icon='UV')
+        row = box.row(align=True)
+        row.prop(props, "uv_pack_mode", text="")
+        row.prop(props, "uv_pack_margin")
+        sub = box.row()
+        sub.enabled = has_mesh
+        sub.operator(ATELIERSL_OT_fix_pack_uvs.bl_idname, icon='UV_SYNC_SELECT')
+
+
 class ATELIERSL_PT_rigging(bpy.types.Panel):
-    bl_label = "2. Rigging & Weights"
+    bl_label = "4. Rigging & Weights"
     bl_idname = "ATELIERSL_PT_rigging"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -1041,11 +1432,12 @@ class ATELIERSL_PT_rigging(bpy.types.Panel):
         sel_meshes = [o for o in context.selected_objects if o.type == 'MESH']
 
         layout.prop(props, "source_body", text="Body")
-        auto_body = _resolve_source_body(context, rig)
-        if props.source_body is None and auto_body is not None:
+        auto_bodies = _resolve_source_bodies(context, rig)
+        if props.source_body is None and auto_bodies:
             col = layout.column(align=True)
             col.scale_y = 0.8
-            col.label(text=f"Auto-body: {auto_body.name}")
+            names = " + ".join(o.name for o in auto_bodies[:3]) + ("..." if len(auto_bodies) > 3 else "")
+            col.label(text=f"Auto-body: {names}")
 
         row = layout.row(align=True)
         row.prop(props, "smooth_iterations")
@@ -1062,7 +1454,7 @@ class ATELIERSL_PT_rigging(bpy.types.Panel):
 
 
 class ATELIERSL_PT_pose_weight(bpy.types.Panel):
-    bl_label = "3. Weight Paint & Test Poses"
+    bl_label = "5. Weight Paint & Test Poses"
     bl_idname = "ATELIERSL_PT_pose_weight"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -1159,7 +1551,7 @@ class ATELIERSL_PT_pose_weight(bpy.types.Panel):
 
 
 class ATELIERSL_PT_export(bpy.types.Panel):
-    bl_label = "4. Pre-Flight, LODs & Export"
+    bl_label = "6. Pre-Flight, LODs & Export"
     bl_idname = "ATELIERSL_PT_export"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -1236,6 +1628,9 @@ _CLASSES = (
     ATELIERSL_OT_set_bone_style,
     ATELIERSL_OT_toggle_bone_group,
     ATELIERSL_OT_bone_preset,
+    ATELIERSL_OT_import_garment_mesh,
+    ATELIERSL_OT_add_thickness,
+    ATELIERSL_OT_fix_pack_uvs,
     ATELIERSL_OT_bind_transfer,
     ATELIERSL_OT_smooth_weights,
     ATELIERSL_OT_clean_weights,
@@ -1247,6 +1642,8 @@ _CLASSES = (
     ATELIERSL_OT_export_dae,
     ATELIERSL_PT_main,
     ATELIERSL_PT_rig_display,
+    ATELIERSL_PT_garment_import,
+    ATELIERSL_PT_garment_prep,
     ATELIERSL_PT_rigging,
     ATELIERSL_PT_pose_weight,
     ATELIERSL_PT_export,

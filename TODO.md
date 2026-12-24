@@ -13,8 +13,11 @@
 - [ ] Add a repeatable extension build script (`blender --command extension build`) to produce `atelier_sl-1.0.0.zip`.
 - [ ] Add `CHANGELOG.md` and publish to a public git remote.
 
-## Version 2.0 Backlog
+## Version 2.0 / Future Development Backlog
+- [ ] **Quad Topology Remeshing (Flow-Aligned Garment Retopology):** Revisit and expand automatic quad retopology for both unstructured triangulated cloth-sim garments and mixed quad/tri meshes (respecting garment seams, silhouette creases, and poly-budget targets; experimental prototype kept in `atelier_sl/garment_prep.py::quad_remesh_from_uv`).
 - [ ] Live Second Life Appearance Slider preview driven by `avatar_lad.xml`.
+- [x] Pure-Python Collada (`.dae`) & multi-format garment mesh importer (`.dae`, `.obj`, `.fbx`, `.glb`/`.gltf`, `.stl`, `.ply`) with automatic rig/skeleton stripping and cm→m scale detection.
+- [x] Automatic topological Side-Aware Leg Weight Transfer (split-leg jeans/pants/shorts without cross-leg bleed) & Multi-Part Auto-Body support (paired feet/hands).
 - [x] Leg-spread / stance pose toggle (`mHipLeft` / `mHipRight` abduction) for inner-thigh & trouser weight painting.
 - [x] QA test-pose library (A-Pose, T-Pose, Arms Down, Arms Raised, Leg Spread, Walk Stride, Sit, Torso Twist) + Object/Pose/Weight mode shortcuts.
 - [ ] Cross-body garment refitting helpers (Body A → Body B).

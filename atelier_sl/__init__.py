@@ -19,6 +19,10 @@ if bpy is not None:
         importlib.reload(rig_display)
     if "body_library" in locals():
         importlib.reload(body_library)
+    if "garment_importer" in locals():
+        importlib.reload(garment_importer)
+    if "garment_prep" in locals():
+        importlib.reload(garment_prep)
     if "rigging_tools" in locals():
         importlib.reload(rigging_tools)
     if "sl_prep" in locals():
@@ -33,6 +37,8 @@ if bpy is not None:
     from . import pose_tools
     from . import rig_display
     from . import body_library
+    from . import garment_importer
+    from . import garment_prep
     from . import rigging_tools
     from . import sl_prep
     from . import sl_dae_exporter

@@ -217,10 +217,137 @@ def test_extension_lifecycle():
     print("[PASS] All 10 AtelierSL operators + SceneProps register/unregister cleanly")
 
 
+def test_side_aware_split_leg_weight_transfer():
+    from atelier_sl.rigging_tools import _detect_split_leg_garment
+    import bmesh
+
+    reset_scene()
+
+    # Build minimal SL lower-body armature (matches Lara/Ruth proportions)
+    arm_data = bpy.data.armatures.new("SL_LegTest_Arm")
+    arm_obj = bpy.data.objects.new("SL_LegTest_Arm", arm_data)
+    bpy.context.scene.collection.objects.link(arm_obj)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = arm_data.edit_bones
+
+    def _add_bone(name, head, tail, parent=None):
+        b = eb.new(name)
+        b.head = head
+        b.tail = tail
+        if parent is not None:
+            b.parent = parent
+        return b
+
+    pelvis = _add_bone("mPelvis", (0.0, 0.0, 1.00), (0.0, 0.0, 1.08))
+    _add_bone("PELVIS", (0.0, 0.0, 1.00), (0.0, 0.0, 1.05), pelvis)
+    hl = _add_bone("mHipLeft", (0.08, 0.0, 1.00), (0.08, 0.0, 0.54), pelvis)
+    _add_bone("L_UPPER_LEG", (0.08, 0.0, 1.00), (0.08, 0.0, 0.54), hl)
+    _add_bone("mKneeLeft", (0.08, 0.0, 0.54), (0.08, 0.0, 0.10), hl)
+    hr = _add_bone("mHipRight", (-0.08, 0.0, 1.00), (-0.08, 0.0, 0.54), pelvis)
+    _add_bone("R_UPPER_LEG", (-0.08, 0.0, 1.00), (-0.08, 0.0, 0.54), hr)
+    _add_bone("mKneeRight", (-0.08, 0.0, 0.54), (-0.08, 0.0, 0.10), hr)
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+    # Build close-legged body mesh (left & right cylinders touching at x=0, plus pelvis band)
+    def _make_leg_cylinder_bm(bm, cx, z0, z1, r, segs=16, rings=10, inner_bulge=0.0):
+        import math
+        ring_verts = []
+        for ri in range(rings + 1):
+            t = ri / rings
+            z = z0 + (z1 - z0) * t
+            rv = []
+            for si in range(segs):
+                ang = 2.0 * math.pi * si / segs
+                x = cx + r * math.cos(ang)
+                y = r * math.sin(ang)
+                # Optional slight inner-thigh bulge near top of thigh (crossing x=0 by inner_bulge)
+                if inner_bulge > 0.0 and 0.78 <= z <= 0.86:
+                    if cx > 0 and x < cx - r * 0.85:
+                        x -= inner_bulge
+                    elif cx < 0 and x > cx + r * 0.85:
+                        x += inner_bulge
+                rv.append(bm.verts.new((x, y, z)))
+            ring_verts.append(rv)
+        for ri in range(rings):
+            for si in range(segs):
+                s2 = (si + 1) % segs
+                bm.faces.new((ring_verts[ri][si], ring_verts[ri][s2], ring_verts[ri + 1][s2], ring_verts[ri + 1][si]))
+
+    body_me = bpy.data.meshes.new("CloseLegBody")
+    bm = bmesh.new()
+    _make_leg_cylinder_bm(bm, cx=0.075, z0=0.45, z1=0.92, r=0.074)
+    _make_leg_cylinder_bm(bm, cx=-0.075, z0=0.45, z1=0.92, r=0.074)
+    _make_leg_cylinder_bm(bm, cx=0.0, z0=0.92, z1=1.10, r=0.14)
+    bm.to_mesh(body_me)
+    bm.free()
+    body_obj = bpy.data.objects.new("CloseLegBody", body_me)
+    bpy.context.scene.collection.objects.link(body_obj)
+    vg_l = body_obj.vertex_groups.new(name="L_UPPER_LEG")
+    vg_r = body_obj.vertex_groups.new(name="R_UPPER_LEG")
+    vg_p = body_obj.vertex_groups.new(name="mPelvis")
+    for i, v in enumerate(body_me.vertices):
+        if v.co.z >= 0.92:
+            vg_p.add((i,), 1.0, 'REPLACE')
+        elif v.co.x >= 0.0:
+            vg_l.add((i,), 1.0, 'REPLACE')
+        else:
+            vg_r.add((i,), 1.0, 'REPLACE')
+
+    # Build split-leg trousers whose inner thighs slightly graze past x=0 by 3mm!
+    pants_me = bpy.data.meshes.new("SplitLegTrousers")
+    bm = bmesh.new()
+    _make_leg_cylinder_bm(bm, cx=0.075, z0=0.45, z1=0.93, r=0.075, inner_bulge=0.003)
+    left_vert_count = len(bm.verts)
+    _make_leg_cylinder_bm(bm, cx=-0.075, z0=0.45, z1=0.93, r=0.075, inner_bulge=0.003)
+    right_vert_end = len(bm.verts)
+    _make_leg_cylinder_bm(bm, cx=0.0, z0=0.94, z1=1.08, r=0.145)
+    bm.to_mesh(pants_me)
+    bm.free()
+    pants_obj = bpy.data.objects.new("SplitLegTrousers", pants_me)
+    bpy.context.scene.collection.objects.link(pants_obj)
+
+    # Build skirt cylinder crossing x=0 at mid-thigh
+    skirt_me = bpy.data.meshes.new("MidThighSkirt")
+    bm = bmesh.new()
+    _make_leg_cylinder_bm(bm, cx=0.0, z0=0.50, z1=1.05, r=0.18)
+    bm.to_mesh(skirt_me)
+    bm.free()
+    skirt_obj = bpy.data.objects.new("MidThighSkirt", skirt_me)
+    bpy.context.scene.collection.objects.link(skirt_obj)
+
+    assert _detect_split_leg_garment(pants_obj, arm_obj) is True, "Trousers must be detected as split-leg"
+    assert _detect_split_leg_garment(skirt_obj, arm_obj) is False, "Skirt must NOT be detected as split-leg"
+
+    # Verify our test fixture genuinely has x-crossing inner-thigh vertices!
+    left_crossing = [i for i in range(left_vert_count) if pants_me.vertices[i].co.x < -0.001]
+    right_crossing = [i for i in range(left_vert_count, right_vert_end) if pants_me.vertices[i].co.x > 0.001]
+    assert left_crossing and right_crossing, "Fixture must include X-crossing inner-thigh vertices"
+
+    report = bind_and_transfer_weights(pants_obj, body_obj, arm_obj, smooth_iterations=0)
+    assert report.unweighted_vertices == 0
+
+    vg_map = {vg.index: vg.name for vg in pants_obj.vertex_groups}
+    for i in range(left_vert_count):
+        if pants_me.vertices[i].co.z < 0.90:
+            w = {vg_map[g.group]: g.weight for g in pants_me.vertices[i].groups if g.weight > 1e-3}
+            assert "R_UPPER_LEG" not in w, f"Left-leg vertex {i} (x={pants_me.vertices[i].co.x:+.4f}) contaminated with R_UPPER_LEG: {w}"
+    for i in range(left_vert_count, right_vert_end):
+        if pants_me.vertices[i].co.z < 0.90:
+            w = {vg_map[g.group]: g.weight for g in pants_me.vertices[i].groups if g.weight > 1e-3}
+            assert "L_UPPER_LEG" not in w, f"Right-leg vertex {i} (x={pants_me.vertices[i].co.x:+.4f}) contaminated with L_UPPER_LEG: {w}"
+
+    print(
+        f"[PASS] Side-aware split-leg transfer cleanly separated {len(left_crossing)} L + "
+        f"{len(right_crossing)} R X-crossing inner-thigh vertices with 0 cross-leg bleed"
+    )
+
+
 def main():
     test_extension_lifecycle()
     test_validator_catches_sl_errors_and_cleaner_fixes()
     test_physics_hull_generator()
+    test_side_aware_split_leg_weight_transfer()
     with tempfile.TemporaryDirectory() as tmpdir:
         test_real_tshirt_one_click_pipeline(tmpdir)
     print("\nALL MILESTONE 2 TESTS PASSED!")

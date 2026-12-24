@@ -20,7 +20,8 @@ normalized_kits/
 test_output/
 .atelier_library/
 
-# OS & editor junk
+# OS, credentials & editor junk
+.env
 .DS_Store
 Thumbs.db
 desktop.ini

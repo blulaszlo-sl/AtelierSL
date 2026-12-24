@@ -4,7 +4,7 @@ id = "atelier_sl"
 version = "0.1.0"
 name = "AtelierSL"
 tagline = "Unified Second Life mesh creation, kit normalization, and Collada export"
-maintainer = "AtelierSL Contributors"
+maintainer = "Blu Laszlo"
 type = "add-on"
 
 blender_version_min = "5.2.0"

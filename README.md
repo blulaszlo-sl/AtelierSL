@@ -210,9 +210,17 @@ Nearest-surface weight transfer gets you ~90% of the way there, especially on fo
 - [x] **Architecture & Multi-Kit Audit** (6 proprietary kits + Ruth2 & Roth2 verified in Blender 5.3.1)
 - [x] **v1.0 — Milestone 1:** Extension scaffold, Universal Kit Normalizer, Lossless A-Pose ↔ T-Pose Switcher, Pure-Python SL Collada 1.4.1 Exporter + automated test suite
 - [x] **v1.0 — Milestone 2:** One-click Bind & Smart Weight Transfer, Topological Smoothing & 4-bone Weight Hygiene, Pre-Flight SL Validator, LOD & Physics Hull generators
-- [x] **v1.0 — Milestone 3:** Local Body Library Browser, Direct Free Starter ZIP Import (**Ruth2** & **Roth2**), **Rig Display** Bone Visibility Panel, and **Weight Paint & Test Poses** Panel (Mode Shortcuts + 8 Non-Destructive QA Poses)
+- [x] **v1.0 — Milestone 3:** Local Body Library Browser, Direct Free Starter ZIP Import (**Ruth2** & **Roth2**), **Rig Display** Bone Visibility Panel, **Import Garment Mesh** (pure-Python `.dae`, `.obj`, `.fbx`, `.glb`/`.gltf`, `.stl`, `.ply`), **Garment Prep** (SL Lining & UVs), **Weight Paint & Test Poses** (Mode Shortcuts, 8 QA Poses & Auto-Refine), and **Live SL Appearance Sliders** (`avatar_lad.xml`)
 - [ ] **v1.0 — Milestone 4:** Second Life Beta Grid (Aditi) multi-body verification, [Tutorial.md](Tutorial.md) walkthroughs, & public extension `.zip` release packaging
-- [ ] **v2.0:** Live SL Appearance Sliders (`avatar_lad.xml`) and cross-body refitting tools
+- [ ] **v2.0:** Flow-aligned quad topology remeshing and cross-body refitting tools
+
+---
+
+## Contributors & Acknowledgements
+
+- **Blu Laszlo** (`@blulaszlo-sl`) — Creator, design direction, Second Life testing, and maintainer.
+- **Antigravity (Google DeepMind)** — AI engineering co-contributor (architecture, pure-Python Collada importer/exporter, rigging/weight-transfer algorithms, SL Appearance Slider engine, and automated test suite).
+- **Ruth2 / Roth2 Community** — Shin Ingen, Ada Radius, and the RuthAndRoth contributors for the open-source starter bodies.
 
 ---
 
